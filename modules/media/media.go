@@ -48,6 +48,8 @@ type mod struct {
 	mu     sync.Mutex
 	active map[string]bool // rows a live tool call is settling itself
 
+	runnable map[string]module.Tool // the tools POST /run may run: this module's own
+
 	poll time.Duration // how often in-flight rows are checked in the background
 	stop context.CancelFunc
 	done sync.WaitGroup
@@ -137,6 +139,11 @@ func (m *mod) Start(_ context.Context, h module.Host) error {
 	if err := m.failOrphans(context.Background(), 0); err != nil {
 		return err
 	}
+	m.runnable = map[string]module.Tool{}
+	for _, t := range m.tools() {
+		m.runnable[t.Name] = t
+	}
+	h.Handle("POST /run", http.HandlerFunc(m.runRoute))
 	h.Handle("GET /spend", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s, err := m.summary(r.Context(), 50)
 		w.Header().Set("Content-Type", "application/json")

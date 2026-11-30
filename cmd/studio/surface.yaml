@@ -21,3 +21,5 @@ modules:
   - browser
   # Studio's own (modules/media): the only way agents reach paid media generation, within the owner's spend limits.
   - media
+  # Studio's own (modules/assets): the library of what the design and audio suites have made (free reads only).
+  - assets
