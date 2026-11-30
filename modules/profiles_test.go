@@ -1,0 +1,94 @@
+package modules_test
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/hollis-labs/libs/agent/agentdir"
+	"github.com/hollis-labs/nanite/agent/authored"
+)
+
+// standInHost is the host.yaml a profile is checked beside, as Surface's profile loader does
+// (core/internal/agent/profile): the app's seat supplies the real one.
+const standInHost = "kind: embedded\nlifetime: application\napplication_id: studio-profile-check\nruntime:\n  provider: anthropic\npermissions:\n  mode: default\n"
+
+// appOwned are files a module profile may not carry: the app owns them.
+var appOwned = []string{"host.yaml", ".mcp.json", "permissions.yaml", "providers.yaml", "identity.yaml"}
+
+// checkAgentDir copies an agent directory's files beside a stand-in host.yaml and loads it
+// the way the app will: libs agentdir, then Nanite's authored validators for variants and
+// tool packages. It returns the skill names.
+func checkAgentDir(t *testing.T, src string) []string {
+	t.Helper()
+	dir := t.TempDir()
+	err := filepath.WalkDir(src, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(src, p)
+		if d.IsDir() {
+			return os.MkdirAll(filepath.Join(dir, rel), 0o755)
+		}
+		b, err := os.ReadFile(p) //nolint:gosec // G304: the repo's own profile files
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(filepath.Join(dir, rel), b, 0o600)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "host.yaml"), []byte(standInHost), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := agentdir.Load(dir)
+	if err != nil {
+		t.Fatalf("%s: %v", src, err)
+	}
+	if snap.Definition.Name == "" || strings.TrimSpace(snap.Definition.Description) == "" {
+		t.Fatalf("%s: agent.md needs a name and a description", src)
+	}
+	if _, err := authored.LoadVariants(dir); err != nil {
+		t.Fatalf("%s: variants: %v", src, err)
+	}
+	if _, err := authored.LoadTools(dir); err != nil {
+		t.Fatalf("%s: tools: %v", src, err)
+	}
+	var skills []string
+	for _, s := range snap.Skills {
+		skills = append(skills, s.Name)
+	}
+	return skills
+}
+
+// Every module profile here loads as the app will load it, and carries nothing the app owns.
+func TestModuleProfilesLoad(t *testing.T) {
+	dirs, _ := filepath.Glob("*/profile")
+	if len(dirs) < 2 {
+		t.Fatalf("profiles %v, want create and assets at least", dirs)
+	}
+	for _, d := range dirs {
+		for _, f := range appOwned {
+			if _, err := os.Stat(filepath.Join(d, f)); err == nil {
+				t.Errorf("%s carries %s: the app owns it", d, f)
+			}
+		}
+		entries, _ := os.ReadDir(d)
+		for _, e := range entries {
+			switch e.Name() {
+			case "agent.md", "context", "skills", "variants", "tools", "steering.json", "evals", "README.md":
+			default:
+				t.Errorf("%s/%s is not part of a profile", d, e.Name())
+			}
+		}
+		skills := checkAgentDir(t, d)
+		t.Logf("%s: skills %v", d, skills)
+	}
+}
+
+// Studio's own app agent definition (agent/studio, installed by scripts/install-agent) loads too.
+func TestAppAgentDefinitionLoads(t *testing.T) {
+	checkAgentDir(t, filepath.Join("..", "agent", "studio"))
+}

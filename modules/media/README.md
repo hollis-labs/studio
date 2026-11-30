@@ -35,6 +35,24 @@ ledger are the same as for the agent. Only this module's `media_*` tools are acc
 that isn't an object, is a 400 and reaches nothing. A tool's own refusal is a 422 carrying its message. The call runs
 on a context detached from the request, so a page that goes away mid-call doesn't cut it off into an unknown outcome.
 
+## The estimate, free: `POST /api/m/media/estimate`
+
+`{tool, input}` for any generation tool returns its pre-call estimate without calling the suite's paid tool, recording
+anything or showing a card. It runs the tool's own plan (the same narrowing of the input, the same `estimate.go`
+tables; for `openrouter` the same free `design_models` read), then the gate's check against today's spend:
+
+```json
+{"tool":"media_image_generate","suite_tool":"design_generate","provider":"retro-diffusion","model":"rd_fast__default",
+ "estimate_usd":0.03,"basis":"Retro Diffusion table price for rd_fast__default","spend_today_usd":0.11,
+ "per_call_limit_usd":10,"daily_limit_usd":25,"remaining_today_usd":24.89,"would_ask":false,
+ "line":"Estimated $0.03 · today $0.11 of $25.00"}
+```
+
+`would_ask` says whether the call would be held for the owner, and `why` which limit. `missing` names required inputs
+the input lacks (the call itself would be refused). An unknown tool, `media_spend`, or an input that isn't an object
+is a 400; a plan's own refusal (an `op` `media_image_edit` doesn't know) is a 422. The Create view calls it as the
+owner types.
+
 ## The spend rules
 
 1. **Estimate.** Neither suite has a dry run. A suite works out its estimate only when the job is submitted. So

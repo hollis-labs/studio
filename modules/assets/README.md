@@ -83,6 +83,15 @@ All of these are owner-only.
 | `audio_home` | `~/audio-suite` | Files are served only from inside it |
 | `sync_minutes` | `10` | 0: only at start and on demand |
 
+## The agent profile
+
+`profile/` is the **curator**, who the app's agent is while the Assets window is in front: it finds assets, explains
+their lineage, opens them in the Viewer for marks, and proposes variations through `media_image_generate` with the
+cost stated first. Embedded with `//go:embed all:profile` and `module.ProfileFS`.
+
+The view follows `args.selected` (`"<suite>/<id>"`) when it is opened again with new args, so the Create view's
+**Show in Assets** selects the asset in a window that is already open.
+
 ## Routes
 
 `GET /search`, `GET /status`, `POST /sync`, `GET /asset/{suite}/{id}`, `GET /file/{suite}/{id}`,
