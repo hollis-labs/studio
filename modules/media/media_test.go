@@ -273,16 +273,26 @@ func TestSuiteErrorMarksRowFailed(t *testing.T) {
 	}
 	// An endpoint nobody answers fails the row as well.
 	r.setting("design_url", "http://127.0.0.1:1/design-suite")
-	if _, err = r.call("media_image_generate", `{"prompt":"y"}`); err == nil || !strings.Contains(err.Error(), "could not be reached") {
+	if _, err = r.call("media_image_generate", `{"prompt":"y","provider":"pixellab"}`); err == nil || !strings.Contains(err.Error(), "could not be reached") {
 		t.Fatalf("unreachable: %v", err)
 	}
+	// Refused and failed calls charge nothing; the unreachable one may have run, so it is
+	// "unknown" and counts at its estimate (an unknown never undercounts the day).
+	var unknownEst float64
 	for _, c := range r.rows() {
-		if c.Status != StatusFailed || c.Error == "" {
+		if c.Error == "" {
+			t.Errorf("row %s has no error", c.ID)
+		}
+		switch c.Status {
+		case StatusFailed:
+		case StatusUnknown:
+			unknownEst += c.EstimateUSD
+		default:
 			t.Errorf("row %s left %s (%q)", c.ID, c.Status, c.Error)
 		}
 	}
-	if len(r.rows()) != 3 || r.spend() != 0 {
-		t.Fatalf("rows %d spend %v", len(r.rows()), r.spend())
+	if len(r.rows()) != 3 || unknownEst <= 0 || r.spend() != unknownEst {
+		t.Fatalf("rows %d spend %v, want the unknown row's estimate %v", len(r.rows()), r.spend(), unknownEst)
 	}
 }
 
@@ -406,15 +416,16 @@ func TestRunningJobIsSettledInTheBackground(t *testing.T) {
 	if c, _ := r.m.st.get(context.Background(), row.ID); c.Status != StatusDone || c.ActualUSD == nil || *c.ActualUSD != 0.3 {
 		t.Fatalf("settled %+v", c)
 	}
-	// A job the suite does not know is failed, and a row cut off before the suite answered
-	// is failed once it is old.
+	// A job the suite does not know is failed. A row cut off before the suite answered is
+	// "unknown" once it is old, and keeps counting at its estimate.
 	bad, _ := r.m.st.insert(context.Background(), Call{Suite: suiteAudio, Tool: "audio_sfx", EstimateUSD: 0.02, Status: StatusAuto, JobID: "job_gone"}, r.clock.now())
 	cut, _ := r.m.st.insert(context.Background(), Call{Suite: suiteDesign, Tool: "design_generate", EstimateUSD: 0.06, Status: StatusAuto}, r.clock.now().Add(-time.Hour))
 	r.m.reconcile(context.Background())
-	for _, id := range []string{bad.ID, cut.ID} {
-		if c, _ := r.m.st.get(context.Background(), id); c.Status != StatusFailed {
-			t.Errorf("%s left %s", id, c.Status)
-		}
+	if c, _ := r.m.st.get(context.Background(), bad.ID); c.Status != StatusFailed {
+		t.Errorf("unknown job left %s", c.Status)
+	}
+	if c, _ := r.m.st.get(context.Background(), cut.ID); c.Status != StatusUnknown {
+		t.Errorf("cut-off row left %s", c.Status)
 	}
 }
 

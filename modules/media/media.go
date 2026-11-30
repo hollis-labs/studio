@@ -252,10 +252,10 @@ func (m *mod) failOrphans(ctx context.Context, age time.Duration) error {
 		if c.JobID != "" || m.isActive(c.ID) || c.CreatedAt > cutoff {
 			continue
 		}
-		err := m.st.finish(ctx, c.ID, StatusFailed, finish{note: "interrupted before the suite answered; cost unknown",
+		err := m.st.finish(ctx, c.ID, StatusUnknown, finish{note: "interrupted before the suite answered; whether it ran is unknown, so it counts at the estimate",
 			err: "the call was cut off (the app stopped or the request broke) before the suite answered"}, m.now())
 		if err == nil {
-			m.changed(c.ID, StatusFailed)
+			m.changed(c.ID, StatusUnknown)
 		}
 	}
 	return nil

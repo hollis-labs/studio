@@ -49,15 +49,17 @@ the chat would also ask before every call.
    a `cost` line, for example `Cost $0.04 (today $1.20 of $25.00)`. Then publish `media.changed`.
 
 **Today's spend** covers the day as `day_timezone` defines it. Finished calls count at their reported cost
-(their estimate if the suite reported none). Calls still running count at their estimate. Denied and failed calls
-count nothing. The check and the in-flight row it adds happen as one step under a lock, so calls made side by
+(their estimate if the suite reported none). Calls still running, and calls whose outcome is unknown, count at their
+estimate. Denied and failed calls count nothing. The check and the in-flight row it adds happen as one step under a lock, so calls made side by
 side can't all slip under the cap.
 
-**Failures.** A suite refusal, a failed job or an unreachable suite marks the row `failed`. A row is never left
+**Failures.** A suite refusal or a failed job marks the row `failed` (the suites log no charge for those). A
+request that broke before the suite answered (unreachable, timed out, cancelled) marks it `unknown`: the suite may
+have run it, so it keeps counting at its estimate. A row is never left
 approved after its call has failed. If a job is still running when the tool stops waiting, the tool returns
 `status: running` with the `job_id`. The row stays in flight, at its estimate, until the module's background check
 (every 30 s) reads the job's outcome. If a row was cut off before the suite answered (the app stopped mid-call), it
-is marked failed with "cost unknown".
+is marked `unknown` and counts at its estimate.
 
 ## Settings
 
@@ -75,13 +77,13 @@ All of these are owner-only. The agent can't change its own limits or redirect t
 
 `<data>/modules/media/media.db`, with one table, `calls` (the ledger): id, created_at (UTC), day (in
 `day_timezone`), suite, tool, provider, model, a short request summary, estimate_usd, actual_usd, cost_note,
-status (`approved_auto`, `approved_by_owner`, `denied`, `done`, `failed`), asset_ids, card_id, job_id and error.
+status (`approved_auto`, `approved_by_owner`, `denied`, `done`, `failed`, `unknown`), asset_ids, card_id, job_id and error.
 It is in `deploy.yaml`'s preflight backups.
 
 ## Limits of what it knows
 
 - ElevenLabs bills in plan credits. The suite's dollar figures for it are rough estimates, and so are the
   module's.
-- An unreachable suite is recorded as failed and counts nothing, but a submit that broke mid-request may still
-  have run.
+- A submit that broke mid-request may or may not have run. It is recorded as `unknown` and counted at its
+  estimate, so the day may be over-counted, never under-counted.
 - The suites keep their own budget logs and optional daily caps. Those are separate from this ledger.

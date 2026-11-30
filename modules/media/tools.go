@@ -486,10 +486,7 @@ func (m *mod) execute(ctx context.Context, sp spec, row Call, args map[string]an
 		if j.AssetID != "" && len(j.AssetIDs) == 0 {
 			j.AssetIDs = []string{j.AssetID}
 		}
-		if j.CostUSD == nil {
-			zero := 0.0
-			j.CostUSD = &zero // the suites' synchronous tools are local and free
-		}
+		// With no reported cost, settle records the estimate (0 for the local, free tools).
 	} else {
 		est := 0.0
 		if j.Estimate != nil {
@@ -561,7 +558,9 @@ func (m *mod) settle(ctx context.Context, row Call, j *job, callErr error) Call 
 		status = StatusFailed
 		f.err = callErr.Error()
 		if errors.Is(callErr, errUnreachable) || errors.Is(callErr, context.Canceled) || errors.Is(callErr, context.DeadlineExceeded) {
-			f.note = "the request did not complete; whether the suite ran it is unknown"
+			// Whether the suite ran it is unknown: count it at the estimate.
+			status = StatusUnknown
+			f.note = "the request did not complete; whether the suite ran it is unknown, so it counts at the estimate"
 		} else {
 			f.note = "refused by the suite: nothing was charged"
 		}

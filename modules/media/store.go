@@ -18,6 +18,9 @@ const (
 	StatusDenied  = "denied"
 	StatusDone    = "done"
 	StatusFailed  = "failed"
+	// StatusUnknown: the request broke before the suite answered, so whether it ran (and
+	// charged) is unknown. It counts at its estimate, so an unknown never undercounts the day.
+	StatusUnknown = "unknown"
 )
 
 // tsLayout is how times are kept: UTC, fixed width, so text order is time order.
@@ -162,7 +165,7 @@ func nonNil(s []string) []string {
 func (s *store) spend(ctx context.Context, from, to time.Time) (float64, error) {
 	var v float64
 	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(CASE WHEN status = 'done' THEN COALESCE(actual_usd, estimate_usd) ELSE estimate_usd END), 0)
-		FROM calls WHERE created_at >= ? AND created_at < ? AND (status = 'done' OR `+inFlight+`)`, ts(from), ts(to)).Scan(&v)
+		FROM calls WHERE created_at >= ? AND created_at < ? AND (status IN ('done', 'unknown') OR `+inFlight+`)`, ts(from), ts(to)).Scan(&v)
 	return v, err
 }
 
@@ -176,7 +179,7 @@ type ProviderSpend struct {
 
 func (s *store) byProvider(ctx context.Context, from, to time.Time) ([]ProviderSpend, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT suite, provider, COUNT(*), COALESCE(SUM(CASE WHEN status = 'done' THEN COALESCE(actual_usd, estimate_usd) ELSE estimate_usd END), 0)
-		FROM calls WHERE created_at >= ? AND created_at < ? AND (status = 'done' OR `+inFlight+`)
+		FROM calls WHERE created_at >= ? AND created_at < ? AND (status IN ('done', 'unknown') OR `+inFlight+`)
 		GROUP BY suite, provider ORDER BY 4 DESC, 1, 2`, ts(from), ts(to))
 	if err != nil {
 		return nil, err

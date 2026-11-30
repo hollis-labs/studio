@@ -61,6 +61,7 @@ const STATUS: Record<string, { label: string; tone: BadgeTone }> = {
   done: { label: "done", tone: "success" },
   denied: { label: "denied", tone: "warning" },
   failed: { label: "failed", tone: "destructive" },
+  unknown: { label: "outcome unknown", tone: "warning" },
 }
 
 /** The cost a row counts at: what the suite reported, else the estimate. */

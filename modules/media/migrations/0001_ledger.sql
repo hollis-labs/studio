@@ -13,7 +13,7 @@ CREATE TABLE calls (
 	estimate_usd REAL NOT NULL DEFAULT 0,
 	actual_usd   REAL,
 	cost_note    TEXT NOT NULL DEFAULT '',
-	status       TEXT NOT NULL CHECK (status IN ('approved_auto', 'approved_by_owner', 'denied', 'done', 'failed')),
+	status       TEXT NOT NULL CHECK (status IN ('approved_auto', 'approved_by_owner', 'denied', 'done', 'failed', 'unknown')),
 	asset_ids    TEXT NOT NULL DEFAULT '[]',
 	card_id      TEXT NOT NULL DEFAULT '',
 	job_id       TEXT NOT NULL DEFAULT '',
