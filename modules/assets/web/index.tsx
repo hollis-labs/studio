@@ -583,6 +583,12 @@ function Library({ win, desk, api }: ViewProps) {
   })
   const [detail, setDetail] = useState<Detail | null>(null)
   const [detailError, setDetailError] = useState("")
+  // Opened again on another asset (Create's "Show in Assets" reopens this window with new
+  // args): follow it.
+  useEffect(() => {
+    const [s, i] = initial.split("/")
+    if (s && i) setSelected({ suite: s, id: i })
+  }, [initial])
 
   const root = useRef<HTMLDivElement>(null)
   const narrow = useWidth(root) < NARROW

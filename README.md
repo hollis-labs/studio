@@ -24,7 +24,8 @@ Data lives under `$XDG_DATA_HOME/surface/studio`, or `STUDIO_DATA_DIR`. The addr
 - `cmd/studio/surface.yaml` lists the modules. `make generate` writes the Go wiring and
   `web/src/generated/studio.ts`; everything else in `cmd/studio/` is generated and committed.
 - Surface modules mounted: chat, files, viewer, align, drafts, notes, diagram, builder, workbench, workflows, work,
-  trackers, terminal, browser. Studio's own modules go in `modules/<id>/`.
+  trackers, terminal, browser. Studio's own modules go in `modules/<id>/`: media, assets and create
+  (modules/README.md).
 - Surface's modules arrive as `@surface/modules/<id>`, resolved by `surfacePage()` from the Surface Go module this
   repository requires.
 - The page draws with the Surface registry components in `web/src/components/ui`, installed copies at the ref in
@@ -50,3 +51,10 @@ Surface is pinned exactly and identically in `go.mod`, `package.json` (`@hollis-
 - Run `scripts/predeploy-stores --target linux-studio` on the host first. It refuses when the live data dir holds a
   store `deploy.yaml` doesn't list; add any new module store there.
 - After a deploy, `/api/version` reports the commit (`app_revision`, `app_modified`) and the Surface versions.
+- The app agent's definition is kept here, in `agent/studio/agent.md`. `scripts/install-agent` puts it into the live
+  agent directory (`$SURFACE_AGENTS_DIR/studio`, else `~/.config/studio/agents/studio`; pass `SURFACE_AGENTS_DIR` when
+  the agent config sets `agents.dir`). It copies the live `agent.md` to `agent.md.<UTC time>.bak` beside it first,
+  touches nothing else there (`host.yaml`, `.mcp.json` and credential files are never read or written), does nothing
+  when the live file already matches, and refuses when the directory doesn't exist (the app plants it on its first
+  run). Run `scripts/install-agent --dry-run` to see the diff first; restart Studio afterwards. It is a step on the
+  host, by hand, not part of `fleet-install`.

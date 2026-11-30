@@ -17,6 +17,7 @@ suite (voice, sound effects, music). Video and 3D are not covered yet.
 | `media_voice` | `audio_tts` | act |
 | `media_sfx` | `audio_sfx` | act |
 | `media_music` | `audio_music` | act |
+| `media_estimate` | none: what a media_* call would cost and whether the owner would be asked; calls no paid tool, writes nothing | read |
 | `media_spend` | none: today's spend, the limits, spend by provider, recent calls | read |
 
 Inputs use the suite tools' own field names (`prompt`, `provider`, `model`, `size`, `n`, `seconds`, `duration_s`,
@@ -34,6 +35,24 @@ A view makes the same calls with `POST /api/m/media/run` and a body of `{tool, i
 ledger are the same as for the agent. Only this module's `media_*` tools are accepted; any other name, or an input
 that isn't an object, is a 400 and reaches nothing. A tool's own refusal is a 422 carrying its message. The call runs
 on a context detached from the request, so a page that goes away mid-call doesn't cut it off into an unknown outcome.
+
+## The estimate, free: `POST /api/m/media/estimate`
+
+`{tool, input}` for any generation tool returns its pre-call estimate without calling the suite's paid tool, recording
+anything or showing a card. It runs the tool's own plan (the same narrowing of the input, the same `estimate.go`
+tables; for `openrouter` the same free `design_models` read), then the gate's check against today's spend:
+
+```json
+{"tool":"media_image_generate","suite_tool":"design_generate","provider":"retro-diffusion","model":"rd_fast__default",
+ "estimate_usd":0.03,"basis":"Retro Diffusion table price for rd_fast__default","spend_today_usd":0.11,
+ "per_call_limit_usd":10,"daily_limit_usd":25,"remaining_today_usd":24.89,"would_ask":false,
+ "line":"Estimated $0.03 · today $0.11 of $25.00"}
+```
+
+`would_ask` says whether the call would be held for the owner, and `why` which limit. `missing` names required inputs
+the input lacks (the call itself would be refused). An unknown tool, `media_spend`, or an input that isn't an object
+is a 400; a plan's own refusal (an `op` `media_image_edit` doesn't know) is a 422. The Create view calls it as the
+owner types.
 
 ## The spend rules
 
@@ -62,7 +81,9 @@ estimate. Denied and failed calls count nothing. The check and the in-flight row
 side can't all slip under the cap.
 
 **Failures.** A suite refusal or a failed job marks the row `failed` (the suites log no charge for those). A
-request that broke before the suite answered (unreachable, timed out, cancelled) marks it `unknown`: the suite may
+suite that can't be reached at all (the session never opened, so nothing was sent) marks it `failed` too, at $0. A
+request that broke after it was sent (a dropped connection, a transport error, timed out, cancelled) marks it
+`unknown`: the suite may
 have run it, so it keeps counting at its estimate. A row is never left
 approved after its call has failed. If a job is still running when the tool stops waiting, the tool returns
 `status: running` with the `job_id`. The row stays in flight, at its estimate, until the module's background check

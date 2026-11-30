@@ -51,6 +51,11 @@ func (e *SuiteError) Error() string { return e.Tool + " failed: " + e.Msg }
 // errUnreachable wraps a failure to reach the suite at all.
 var errUnreachable = errors.New("the suite could not be reached")
 
+// errNotSent marks a failure before the tool call was sent: the session to the suite could
+// not be opened (connection refused, no route, a failed handshake), so the suite cannot have
+// run the call. It wraps together with errUnreachable.
+var errNotSent = errors.New("nothing was sent")
+
 // call runs a tool and returns its result as JSON: the structured content when the server
 // gives it, else the text content (the suites return a JSON object as text).
 func (c *suiteClient) call(ctx context.Context, tool string, args map[string]any) (json.RawMessage, error) {
@@ -64,15 +69,20 @@ func (c *suiteClient) call(ctx context.Context, tool string, args map[string]any
 		MaxRetries: -1} // a paid submit is never sent twice
 	cs, err := client.Connect(ctx, t, &mcp.ClientSessionOptions{ProtocolVersion: "2025-06-18"})
 	if err != nil {
-		return nil, fmt.Errorf("%w: %s", errUnreachable, clip(err.Error(), 200))
+		// Only the session handshake ran: the paid tool was never called.
+		return nil, fmt.Errorf("%w (%w): %s", errUnreachable, errNotSent, clip(err.Error(), 200))
 	}
 	defer func() { _ = cs.Close() }()
 	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: args})
 	if err != nil {
 		var rpc *jsonrpc.Error
-		if errors.As(err, &rpc) { // the suite answered with a protocol error (unknown tool, bad arguments)
+		if errors.As(err, &rpc) && refusedBeforeRunning(rpc.Code) {
+			// The suite answered that it would not run the call (unknown tool, bad arguments).
 			return nil, &SuiteError{Tool: tool, Msg: clip(rpc.Message, 300)}
 		}
+		// Anything else after the call was sent (the transport's own errors such as
+		// "rejected by transport", a dropped connection, a server error mid-call) leaves it
+		// unknown whether the suite ran it.
 		return nil, fmt.Errorf("%w: %s", errUnreachable, clip(err.Error(), 200))
 	}
 	var text strings.Builder
@@ -102,4 +112,16 @@ func validEndpoint(s string) error {
 		return fmt.Errorf("media: the suite endpoint %q is not an http(s) URL; set it in the Media settings", s)
 	}
 	return nil
+}
+
+// refusedBeforeRunning reports whether a JSON-RPC error code means the server refused the
+// request before running it: the standard parse, invalid-request, method-not-found and
+// invalid-params codes. The go-sdk's own transport errors (-32001 to -32005) and server
+// errors are not refusals: the call may have run.
+func refusedBeforeRunning(code int64) bool {
+	switch code {
+	case -32700, -32600, -32601, -32602:
+		return true
+	}
+	return false
 }

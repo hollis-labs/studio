@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# install-agent: put Studio's app agent definition (agent/studio/agent.md in this repository)
+# into the live agent directory, keeping a timestamped backup of what was there.
+#
+#   scripts/install-agent [--dry-run]
+#
+# The live directory is $SURFACE_AGENTS_DIR/studio, as Surface resolves it, or
+# ~/.config/studio/agents/studio when SURFACE_AGENTS_DIR is unset. If the app's agent config
+# sets agents.dir, pass that as SURFACE_AGENTS_DIR.
+#
+# It replaces agent.md only. host.yaml, .mcp.json, providers, permissions and any credential
+# file in the directory are never read, written or removed. It is idempotent: when the live
+# agent.md already matches, nothing is changed and no backup is made. The directory must
+# exist (the app plants it, with its host.yaml, on its first run with an agent): the script
+# does not create it, so it never leaves a seat without a host.yaml.
+#
+# The app reads agent.md when the agent opens: restart Studio for the change to take effect.
+set -euo pipefail
+
+dry=0
+for a in "$@"; do
+  case "$a" in
+    --dry-run|-n) dry=1 ;;
+    -h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "install-agent: unknown argument $a (use --dry-run)" >&2; exit 2 ;;
+  esac
+done
+
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+src="$repo/agent/studio/agent.md"
+agents="${SURFACE_AGENTS_DIR:-$HOME/.config/studio/agents}"
+case "$agents" in "~/"*) agents="$HOME/${agents#\~/}" ;; esac
+dir="$agents/studio"
+dst="$dir/agent.md"
+
+[ -f "$src" ] || { echo "install-agent: $src is missing" >&2; exit 1; }
+if [ ! -d "$dir" ]; then
+  echo "install-agent: $dir does not exist. Start Studio once with its agent configured (it plants the directory), or set SURFACE_AGENTS_DIR." >&2
+  exit 1
+fi
+if [ -L "$dst" ]; then
+  echo "install-agent: $dst is a symlink; refusing to write through it" >&2
+  exit 1
+fi
+
+if [ -f "$dst" ] && cmp -s "$src" "$dst"; then
+  echo "install-agent: $dst is already current; nothing to do"
+  exit 0
+fi
+
+stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+bak="$dst.$stamp.bak"
+if [ "$dry" = 1 ]; then
+  echo "install-agent (dry run): would change only $dst"
+  if [ -f "$dst" ]; then
+    echo "  back up $dst -> $bak"
+    diff -u "$dst" "$src" | sed 's/^/  /' || true
+  else
+    echo "  no agent.md there yet: would write it"
+  fi
+  echo "  copy $src -> $dst"
+  exit 0
+fi
+
+if [ -f "$dst" ]; then
+  cp -p "$dst" "$bak"
+  echo "install-agent: backed up $dst -> $bak"
+fi
+tmp="$(mktemp "$dir/.agent.md.XXXXXX")"
+cp "$src" "$tmp"
+chmod 600 "$tmp"
+mv -f "$tmp" "$dst"
+echo "install-agent: installed $src -> $dst. Restart Studio to use it."

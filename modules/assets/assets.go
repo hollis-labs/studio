@@ -28,6 +28,12 @@ import (
 //go:embed migrations/*.sql
 var migrations embed.FS
 
+// profileFiles is the module's agent profile (profile/): the curator, who the app's agent is
+// while the Assets window is in front.
+//
+//go:embed all:profile
+var profileFiles embed.FS
+
 func init() { module.Register(New()) }
 
 // New returns the module, unstarted.
@@ -130,6 +136,7 @@ func (m *mod) Manifest() module.Manifest {
 			Instructions: "Look for an existing asset with assets_search before making a new one. Name assets by id. " +
 				"Anything new (variations included) is made with the media_* tools, which carry the spend limits.",
 		}},
+		Profile: module.ProfileFS(profileFiles, "profile"),
 	}
 }
 

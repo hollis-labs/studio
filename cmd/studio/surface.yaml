@@ -23,3 +23,5 @@ modules:
   - media
   # Studio's own (modules/assets): the library of what the design and audio suites have made (free reads only).
   - assets
+  # Studio's own (modules/create): make an image, sound effect, voice or music with the estimate shown, through media.
+  - create

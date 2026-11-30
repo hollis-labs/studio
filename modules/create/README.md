@@ -1,0 +1,72 @@
+# Create (`create`)
+
+An opinionated way to make an image, a sound effect, a voice line or a piece of music, without the agent. The
+**Create** view (`create/studio`, in the apps menu) has a mode switch (Image, Sound effect, Voice, Music), the prompt
+with a few quiet pickers under it, the estimate beside **Generate**, the result in place, and the recent creations at
+the side (beneath, in a narrow window).
+
+The module spends nothing and keeps no store. Everything that costs money goes through the media module; everything
+the page shows of a result comes from the assets module.
+
+## What each mode asks
+
+| Mode | Media tool | Inputs |
+|---|---|---|
+| Image | `media_image_generate` | prompt; provider (from `design_providers`, available ones only, each with its cost model); the style (retro-diffusion: `rd_fast__default`, `rd_plus__default`, `rd_pro__default`, in `model`), the Google model, or an OpenRouter model (from `design_models`, with its estimate); size; images 1-4; transparent where the provider supports it; quality (openai-api); output (recraft) |
+| Sound effect | `media_sfx` | prompt, length 0.5-30 s, loop |
+| Voice | `media_voice` | text; provider (kokoro, free and local; elevenlabs; gemini; openai); voice (from `audio_voices` for that provider) |
+| Music | `media_music` | prompt; provider (lyria or elevenlabs); the Lyria model, or the length for ElevenLabs (3-600 s); vocals |
+
+The sizes and styles each image provider is offered are a table in `web/index.tsx`, from the design suite's provider
+code (shared-services at 4d344fe): retro-diffusion up to 256 px, pixellab 32-256 px, the others the three OpenAI
+aspects (for codex-imagegen and google-api the size is only a hint in the prompt). Lyria makes clips of its own length
+(about 30 s): the suite does not pass `seconds` to it, so the page sends no length for Lyria.
+
+## The flow
+
+1. **Estimate.** About 400 ms after the last change the page posts `{tool, input}` to `POST /api/m/media/estimate`
+   and shows "Estimated $0.03 · today $0.11 of $25.00". When the spend gate would ask the owner, it says "will ask
+   you first" and which limit. The estimate is the media tool's own plan; it calls nothing paid.
+2. **Generate** posts the same `{tool, input}` to `POST /api/m/media/run`. Over a limit, the media gate shows the
+   approval card; the page shows a busy state with the elapsed time and waits.
+3. **The result.** On `done` the page asks the assets module to sync (`POST /api/m/assets/sync`, so the new asset is
+   in the index at once), reads each asset (`GET /api/m/assets/asset/{suite}/{id}`) and shows it: images through the
+   file route, sound in an `<audio>` element, as the Assets view does. With it: the cost line, **Open in Viewer**
+   (`POST /api/m/assets/open/{suite}/{id}`), **Show in Assets** (opens the `assets` view with
+   `args.selected = "<suite>/<id>"`) and **Again** (the same request). A refusal, a denial or a job still running is
+   said in place.
+4. **Recent creations** are media's ledger (`GET /api/m/media/spend`, `recent`): tool, cost, status, time. A row that
+   made something shows it on the stage. The list refreshes on `media.changed`.
+
+Opening the view with `args.asset = "<suite>/<id>"` shows that asset on the stage. The window reports
+`ref: create:<mode>` and, as `selection`, the assets it shows.
+
+## Free reads
+
+The page reads what the suites offer through this module's routes, which call the suites' free tools only:
+
+| Route | Suite tool |
+|---|---|
+| `GET /api/m/create/options` | `design_providers` and `audio_providers`: the available providers per kind, with their cost models; unavailable ones are listed apart with the reason. A suite that is down is reported and the other still answers. |
+| `GET /api/m/create/models?provider=openrouter` | `design_models` (openrouter only), with each model's `estimate_usd` |
+| `GET /api/m/create/voices?provider=` | `audio_voices`, normalised to one list. ElevenLabs answers with the account's voices; Kokoro with a list of names; Gemini and OpenAI with a line of prose, from which the names are read (Gemini's names only 8 of its 30 voices). |
+
+The client (`suite.go`) refuses any tool but those four, so no path through this module reaches a paid tool. Reads
+are cached for five minutes per endpoint, tool and arguments; failures are not cached.
+
+## Settings
+
+Both owner-only.
+
+| Key | Default | |
+|---|---|---|
+| `design_url` | `http://127.0.0.1:8110/design-suite` | Design suite MCP endpoint, for the free reads. Generation uses the media module's own. |
+| `audio_url` | `http://127.0.0.1:8112/audio-suite` | Audio suite MCP endpoint, for the free reads |
+
+## The agent profile
+
+`profile/` is the **creative producer**, who the app's agent is while the Create window is in front: it never
+reaches a suite except through the media tools, always states the cost line, and explains the approval card rather
+than asking again. Its context has the media tools and the providers with their cost models; its skills are prompting
+guides per medium (`image-prompting`, `sfx-prompting`, `voice-casting`, `music-briefs`). It is embedded with
+`//go:embed all:profile` and `module.ProfileFS`; `modules/profiles_test.go` loads it as the app does.

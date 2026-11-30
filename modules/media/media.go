@@ -144,6 +144,7 @@ func (m *mod) Start(_ context.Context, h module.Host) error {
 		m.runnable[t.Name] = t
 	}
 	h.Handle("POST /run", http.HandlerFunc(m.runRoute))
+	h.Handle("POST /estimate", http.HandlerFunc(m.estimateRoute))
 	h.Handle("GET /spend", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s, err := m.summary(r.Context(), 50)
 		w.Header().Set("Content-Type", "application/json")
