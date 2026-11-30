@@ -14,7 +14,7 @@ if (!existsSync(generated)) {
   throw new Error(`no ${generated}: run \`make generate\` first`)
 }
 const outDir = process.env.SURFACE_OUT ?? resolve(root, `../cmd/${app}/webui/dist`)
-const api = process.env.SURFACE_API ?? "http://127.0.0.1:8340"
+const api = process.env.SURFACE_API ?? "http://127.0.0.1:8191"
 
 export default defineConfig({
   root,

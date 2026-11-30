@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+"""Refuse a deploy when the live data dir holds a SQLite store the target's preflight does not back up.
+
+Run on the host, before fleet-install, with the deploy.yaml being deployed:
+    scripts/predeploy-stores --target linux-studio [--deploy deploy.yaml]
+    ssh <host> python3 - --target linux-studio --deploy-text "$(cat deploy.yaml)" < scripts/predeploy-stores
+Exit 0: every live *.db is listed. Exit 1: some are not (listed); add them to deploy.yaml, and tell the
+Cerberus Lead so the host backup sources include them. Exit 2: usage or descriptor error.
+"""
+import argparse, os, sys
+from pathlib import Path
+
+import yaml
+
+ap = argparse.ArgumentParser()
+ap.add_argument("--target", required=True)
+ap.add_argument("--deploy", default=str(Path(__file__).resolve().parent.parent / "deploy.yaml"))
+ap.add_argument("--deploy-text", help="the descriptor itself, for running over ssh from stdin")
+a = ap.parse_args()
+
+spec = yaml.safe_load(a.deploy_text if a.deploy_text else open(a.deploy).read())
+targets = {t["id"]: t for t in spec.get("targets", [])}
+t = targets.get(a.target)
+if t is None:
+    sys.exit(f"predeploy-stores: no target {a.target!r} (targets: {', '.join(targets)})")
+listed = {os.path.realpath(os.path.expanduser(p["db"])) for p in t.get("preflight", []) if p.get("kind") == "sqlite_backup"}
+roots = {os.path.dirname(p) for p in listed if os.path.basename(p) == "surface.db"}
+if len(roots) != 1:
+    print(f"predeploy-stores: target {a.target} must back up exactly one surface.db (found {len(roots)})", file=sys.stderr)
+    sys.exit(2)
+data = roots.pop()
+if not os.path.isdir(data):
+    print(f"predeploy-stores: data dir {data} does not exist on this host", file=sys.stderr)
+    sys.exit(2)
+live = {os.path.realpath(str(p)) for p in Path(data).rglob("*.db")}
+missing = sorted(live - listed)
+print(f"predeploy-stores: {a.target}: {len(live)} live stores under {data}, {len(listed)} in preflight")
+for p in sorted(listed - live):
+    print(f"  not on this host (fleet-install skips it): {os.path.relpath(p, data)}")
+if missing:
+    for p in missing:
+        print(f"  NOT BACKED UP: {os.path.relpath(p, data)}", file=sys.stderr)
+    print("predeploy-stores: refused. Add these to deploy.yaml and tell the Cerberus Lead (host backup sources).", file=sys.stderr)
+    sys.exit(1)
+print("predeploy-stores: ok")

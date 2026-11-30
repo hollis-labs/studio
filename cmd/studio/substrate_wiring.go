@@ -13,7 +13,7 @@ import (
 
 const (
 	substrateApp        = "studio"
-	substrateConfigJSON = "{\"database\":{\"sqlite\":{\"path\":\"surface.db\"}},\"httphost\":{\"addr\":\"127.0.0.1:8340\"},\"logging\":{\"format\":\"text\",\"level\":\"info\"}}"
+	substrateConfigJSON = "{\"database\":{\"sqlite\":{\"path\":\"surface.db\"}},\"httphost\":{\"addr\":\"127.0.0.1:8191\"},\"logging\":{\"format\":\"text\",\"level\":\"info\"}}"
 )
 
 // substrateModules is the start order.

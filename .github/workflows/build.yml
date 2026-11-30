@@ -1,0 +1,24 @@
+name: build
+# Builds bin/studio (page embedded) and publishes the workflow artifact fleet-install deploys
+# (deploy.yaml rides in the tarball). Push to main and manual runs only: this repository is
+# public, and pull requests must never run on a self-hosted runner.
+#
+# build_runner: hosted for now, until this repository is in the org's build-1 runner group;
+# then drop the line to take the default (self-hosted build-1).
+on:
+  push: { branches: [main] }
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  build:
+    uses: hollis-labs/substrate/.github/workflows/go-app-build.yml@75fb7cee446d865706c7c895fc6f7fe7e2306306
+    with:
+      app: studio
+      main_pkg: ./cmd/studio
+      build_runner: '"ubuntu-latest"'
+      node_version: "22"
+      ui_cmd: "npm ci && npm run ui:verify && SURFACE_APP=studio SURFACE_OUT=$PWD/cmd/studio/webui/dist npx vite build --config web/vite.config.ts"
+      test_cmd: "go vet ./..."   # the full checks run in ci.yml
+      targets: '["linux/amd64"]'
+      extra_files: deploy.yaml
+      ldflags_var: ""   # the version comes from the Go build info

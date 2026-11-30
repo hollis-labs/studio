@@ -3,7 +3,7 @@
 # The set follows the Studio design; add a left-out module back only with a reason in the PR.
 app: studio
 title: Studio
-addr: 127.0.0.1:8340
+addr: 127.0.0.1:8191
 modules:
   - chat
   - files
