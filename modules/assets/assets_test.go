@@ -580,3 +580,34 @@ func TestManifestAndSettings(t *testing.T) {
 		t.Fatalf("a non-read call went out: %v", err)
 	}
 }
+
+// An asset just made is fetched from its suite on demand (?fetch=1), without a full sync.
+func TestFetchOneNotYetIndexed(t *testing.T) {
+	r := start(t)
+	r.library()
+	r.sync()
+	r.asset("design", "ast_new", "2026-11-30T22:54:24Z", "png", map[string]any{"kind": "raster", "width": 128, "height": 128,
+		"mime": "image/png", "provider": "retro-diffusion", "model": "rd_fast", "tool": "design_generate", "prompt": "music note", "cost_usd": 0.03})
+	if code, _ := r.h.Do("GET", "/asset/design/ast_new", ""); code != http.StatusNotFound {
+		t.Fatalf("without fetch: %d", code)
+	}
+	lists := r.design.count("design_assets_list")
+	code, body := r.h.Do("GET", "/asset/design/ast_new?fetch=1", "")
+	if code != http.StatusOK || !strings.Contains(body, `"prompt":"music note"`) || !strings.Contains(body, `"cost_usd":0.03`) {
+		t.Fatalf("fetch: %d %s", code, body)
+	}
+	if got := r.design.count("design_assets_list"); got != lists {
+		t.Fatalf("a full listing ran (%d → %d)", lists, got)
+	}
+	// It is in the index now; the next sync settles it without fuss.
+	if code, _ := r.h.Do("GET", "/asset/design/ast_new", ""); code != http.StatusOK {
+		t.Fatalf("after fetch: %d", code)
+	}
+	r.sync()
+	// An id of another suite, or one the suite does not have, stays not found.
+	for _, p := range []string{"/asset/design/aas_stroke?fetch=1", "/asset/design/ast_none?fetch=1", "/asset/video/vas_x?fetch=1"} {
+		if code, _ := r.h.Do("GET", p, ""); code != http.StatusNotFound {
+			t.Errorf("%s: %d", p, code)
+		}
+	}
+}

@@ -337,13 +337,9 @@ function useWidth(ref: React.RefObject<HTMLElement | null>): number {
 
 /** An asset from the assets index; when it is not there yet, sync the index once and look again. */
 async function loadAsset(suite: string, id: string): Promise<Asset> {
-  const path = `/api/m/assets/asset/${enc(suite)}/${enc(id)}`
-  try {
-    return await call<Asset>("GET", path)
-  } catch {
-    await call("POST", "/api/m/assets/sync")
-    return call<Asset>("GET", path)
-  }
+  // fetch=1: an asset the library has not indexed yet (just made) is read from its suite now,
+  // without waiting for a full sync.
+  return call<Asset>("GET", `/api/m/assets/asset/${enc(suite)}/${enc(id)}?fetch=1`)
 }
 
 // ---- small parts ----------------------------------------------------------------------------
@@ -530,6 +526,8 @@ interface Stage {
   label?: string
   /** The mode a run was made in: its result is shown in that mode only. */
   mode?: Mode
+  /** Made: the new asset is being brought into the library to show it. */
+  adding?: boolean
 }
 
 function Studio({ win, desk, api }: ViewProps) {
@@ -542,6 +540,8 @@ function Studio({ win, desk, api }: ViewProps) {
   const [modelsError, setModelsError] = useState("")
   const [voices, setVoices] = useState<Record<string, { voices: Voice[]; error?: string }>>({})
   const [quote, setQuote] = useState<{ key: string; q?: Quote; error?: string } | null>(null)
+  // Bumped after each generation, so the estimate line re-reads today's spend.
+  const [spent, setSpent] = useState(0)
   const [stageAll, setStage] = useState<Stage>({})
   const [recent, setRecent] = useState<Call[] | null>(null)
   const [notes, setNotes] = useState<Record<string, string>>({})
@@ -626,7 +626,7 @@ function Studio({ win, desk, api }: ViewProps) {
       live = false
       clearTimeout(t)
     }
-  }, [key, ready, request])
+  }, [key, ready, request, spent])
 
   // The recent creations: media's ledger.
   const loadRecent = useCallback(() => {
@@ -672,10 +672,9 @@ function Studio({ win, desk, api }: ViewProps) {
     setNow(Date.now())
     try {
       const res = await call<MediaResult>("POST", "/api/m/media/run", req)
-      setStage({ ...base, result: res })
-      if (res.status === "done" && res.asset_ids?.length) {
-        // The assets index syncs on an interval: bring it up to date now so the new asset shows.
-        await call("POST", "/api/m/assets/sync").catch(() => {})
+      const made = res.status === "done" && (res.asset_ids?.length ?? 0) > 0
+      setStage({ ...base, result: res, adding: made })
+      if (made && res.asset_ids) {
         const assets = await Promise.all(res.asset_ids.map((id) => loadAsset(suite, id).catch(() => null)))
         const found = assets.filter((a): a is Asset => a !== null)
         setStage({
@@ -688,6 +687,7 @@ function Studio({ win, desk, api }: ViewProps) {
     } catch (e) {
       setStage({ ...base, error: message(e) })
     }
+    setSpent((n) => n + 1)
     loadRecent()
   }
 
@@ -968,13 +968,14 @@ function Studio({ win, desk, api }: ViewProps) {
         {stage.result.message && <Text tone="muted">{stage.result.message}</Text>}
       </div>
     )
-  } else if (stage.assets || stage.loadError || stage.from === "recent" || stage.from === "args") {
+  } else if (stage.adding || stage.assets || stage.loadError || stage.from === "recent" || stage.from === "args") {
     const assets = stage.assets ?? []
     stageBody = (
       <div className="flex flex-col gap-3 p-3">
         {assets.length === 0 && !stage.loadError && (
-          <div className="flex h-40 items-center justify-center">
+          <div className="flex h-40 flex-col items-center justify-center gap-2" aria-live="polite">
             <Spinner />
+            {stage.adding && <Text variant="meta" tone="muted">Made. Adding it to your library…</Text>}
           </div>
         )}
         <div className={assets.length > 1 && wide ? "grid grid-cols-2 gap-4" : "flex flex-col gap-4"}>

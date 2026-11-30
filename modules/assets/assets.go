@@ -209,7 +209,14 @@ func (m *mod) routes(h module.Host) {
 		writeJSON(w, http.StatusOK, map[string]any{"suites": m.syncAll(m.ctx)})
 	}))
 	h.Handle("GET /asset/{suite}/{id}", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		d, err := m.detail(r.Context(), r.PathValue("suite"), r.PathValue("id"))
+		suite, id := r.PathValue("suite"), r.PathValue("id")
+		d, err := m.detail(r.Context(), suite, id)
+		if errors.Is(err, errNotFound) && r.URL.Query().Get("fetch") == "1" {
+			// Not indexed yet (just made): read its manifest from the suite now.
+			if ierr := m.indexOne(r.Context(), suite, id); ierr == nil {
+				d, err = m.detail(r.Context(), suite, id)
+			}
+		}
 		if errors.Is(err, errNotFound) {
 			writeErr(w, http.StatusNotFound, err)
 			return

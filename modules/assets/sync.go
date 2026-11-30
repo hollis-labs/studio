@@ -286,3 +286,30 @@ func (m *mod) loop(ctx context.Context) {
 		}
 	}
 }
+
+// indexOne brings one asset the index does not have yet into it from its suite's manifest
+// (a free read), without waiting for a full sync: the Create view asks for what it just made.
+// Its list hash is left empty, so the next sync reads the entry once more and settles it.
+func (m *mod) indexOne(ctx context.Context, suite, id string) error {
+	if !knownSuite(suite) || suiteOfID(id) != suite {
+		return errNotFound
+	}
+	c := m.suite(suite)
+	raw, err := c.call(ctx, suite+"_assets_get", map[string]any{"asset_id": id}, getTimeout)
+	if err != nil {
+		return err
+	}
+	var mf manifest
+	if err := json.Unmarshal(raw, &mf); err != nil || mf.AssetID != id {
+		return errNotFound
+	}
+	now := m.now()
+	if err := m.st.listed(ctx, suite, mf.listItem, "", now); err != nil {
+		return err
+	}
+	if err := m.st.read(ctx, suite, id, mf, now); err != nil {
+		return err
+	}
+	m.h.Events().Publish("assets.changed", map[string]any{"added": []string{id}})
+	return nil
+}
