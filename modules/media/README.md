@@ -17,6 +17,7 @@ suite (voice, sound effects, music). Video and 3D are not covered yet.
 | `media_voice` | `audio_tts` | act |
 | `media_sfx` | `audio_sfx` | act |
 | `media_music` | `audio_music` | act |
+| `media_estimate` | none: what a media_* call would cost and whether the owner would be asked; calls no paid tool, writes nothing | read |
 | `media_spend` | none: today's spend, the limits, spend by provider, recent calls | read |
 
 Inputs use the suite tools' own field names (`prompt`, `provider`, `model`, `size`, `n`, `seconds`, `duration_s`,
@@ -80,7 +81,9 @@ estimate. Denied and failed calls count nothing. The check and the in-flight row
 side can't all slip under the cap.
 
 **Failures.** A suite refusal or a failed job marks the row `failed` (the suites log no charge for those). A
-request that broke before the suite answered (unreachable, timed out, cancelled) marks it `unknown`: the suite may
+suite that can't be reached at all (the session never opened, so nothing was sent) marks it `failed` too, at $0. A
+request that broke after it was sent (a dropped connection, a transport error, timed out, cancelled) marks it
+`unknown`: the suite may
 have run it, so it keeps counting at its estimate. A row is never left
 approved after its call has failed. If a job is still running when the tool stops waiting, the tool returns
 `status: running` with the `job_id`. The row stays in flight, at its estimate, until the module's background check

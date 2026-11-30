@@ -197,6 +197,29 @@ func (m *mod) tools() []module.Tool {
 		})
 	}
 	out = append(out, module.Tool{
+		Name: "media_estimate", Level: module.LevelRead,
+		Description: "What a media_* generation call would cost, before making it: the estimate and its basis, today's spend, the limits, and would_ask (the owner's approval card would come first, and why). Free: it calls no paid tool and records nothing. Give the tool name and the same input you would give it.",
+		Input: raw(`{"type":"object","required":["tool"],"properties":{"tool":{"type":"string","description":"A media generation tool, e.g. media_image_generate"},"input":{"type":"object","description":"The input you would give that tool"}}}`),
+		Run: func(ctx context.Context, _ module.Host, in json.RawMessage) (any, error) {
+			var a struct {
+				Tool  string         `json:"tool"`
+				Input map[string]any `json:"input"`
+			}
+			if err := json.Unmarshal(in, &a); err != nil {
+				return nil, errors.New("the input must be {tool, input}")
+			}
+			for _, sp := range m.specs() {
+				if sp.name == a.Tool {
+					if a.Input == nil {
+						a.Input = map[string]any{}
+					}
+					return m.quote(ctx, sp, a.Input)
+				}
+			}
+			return nil, fmt.Errorf("%q is not a media generation tool", a.Tool)
+		},
+	})
+	out = append(out, module.Tool{
 		Name: "media_spend", Level: module.LevelRead,
 		Description: "What paid media generation has cost today (in the owner's day_timezone), the per-call and daily limits, spend by provider and the recent calls with their cost and status.",
 		Input:       raw(`{"type":"object","properties":{"limit":{"type":"integer","description":"Recent calls to list. Default 20, at most 200."}}}`),
@@ -558,7 +581,10 @@ func (m *mod) settle(ctx context.Context, row Call, j *job, callErr error) Call 
 	case callErr != nil:
 		status = StatusFailed
 		f.err = callErr.Error()
-		if errors.Is(callErr, errUnreachable) || errors.Is(callErr, context.Canceled) || errors.Is(callErr, context.DeadlineExceeded) {
+		if errors.Is(callErr, errNotSent) {
+			// The session never opened, so the call was never sent: nothing can have been charged.
+			f.note = "the suite could not be reached and nothing was sent: nothing was charged"
+		} else if errors.Is(callErr, errUnreachable) || errors.Is(callErr, context.Canceled) || errors.Is(callErr, context.DeadlineExceeded) {
 			// Whether the suite ran it is unknown: count it at the estimate.
 			status = StatusUnknown
 			f.note = "the request did not complete; whether the suite ran it is unknown, so it counts at the estimate"

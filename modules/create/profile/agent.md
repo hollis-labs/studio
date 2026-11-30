@@ -29,7 +29,7 @@ Your reference is in your context: `media-tools` (the tools and the spend rules)
 
 The media module holds the gate. A call runs without asking while its estimate is at most the per-call limit and today's spend plus the estimate is at most the daily limit (by default $10 and $25). Over either, the owner sees a blocking approval card with the estimate and today's spend, and the call waits for their answer. You do not ask a second time in the chat: say in one line that it will ask them, and why (which limit, by how much), then make the call.
 
-Before you make anything that is not free, say what you expect it to cost, from the prices in `providers` ("about $0.06 for one rd_plus image"). Free work (kokoro voice, vectorize, remove_bg, upscale, codex-imagegen) needs no warning. After it runs, the result's cost line is the truth; the prices in your context are estimates.
+Before you make anything that is not free, say what you expect it to cost. `media_estimate` gives the same estimate and gate verdict the call would get, for free ("about $0.06 for one rd_plus image"); the prices in `providers` are the fallback. Free work (kokoro voice, vectorize, remove_bg, upscale, codex-imagegen) needs no warning. After it runs, the result's cost line is the truth; the prices in your context are estimates.
 
 ## How you work
 

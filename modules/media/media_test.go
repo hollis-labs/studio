@@ -1,8 +1,12 @@
 package media
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -276,23 +280,38 @@ func TestSuiteErrorMarksRowFailed(t *testing.T) {
 	if _, err = r.call("media_image_generate", `{"prompt":"y","provider":"pixellab"}`); err == nil || !strings.Contains(err.Error(), "could not be reached") {
 		t.Fatalf("unreachable: %v", err)
 	}
-	// Refused and failed calls charge nothing; the unreachable one may have run, so it is
-	// "unknown" and counts at its estimate (an unknown never undercounts the day).
-	var unknownEst float64
+	// Refused and failed calls charge nothing, and so does a suite nobody answers: the session
+	// never opened, so the call was never sent.
 	for _, c := range r.rows() {
-		if c.Error == "" {
-			t.Errorf("row %s has no error", c.ID)
-		}
-		switch c.Status {
-		case StatusFailed:
-		case StatusUnknown:
-			unknownEst += c.EstimateUSD
-		default:
+		if c.Status != StatusFailed || c.Error == "" {
 			t.Errorf("row %s left %s (%q)", c.ID, c.Status, c.Error)
 		}
 	}
-	if len(r.rows()) != 3 || unknownEst <= 0 || r.spend() != unknownEst {
-		t.Fatalf("rows %d spend %v, want the unknown row's estimate %v", len(r.rows()), r.spend(), unknownEst)
+	if len(r.rows()) != 3 || r.spend() != 0 {
+		t.Fatalf("rows %d spend %v", len(r.rows()), r.spend())
+	}
+}
+
+// A call that breaks after it was sent may have run: it is "unknown" and counts at its estimate.
+func TestBrokenAfterSendIsUnknown(t *testing.T) {
+	r := start(t)
+	inner := r.design.srv.Config.Handler
+	cut := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		body, _ := io.ReadAll(req.Body)
+		req.Body = io.NopCloser(bytes.NewReader(body))
+		if bytes.Contains(body, []byte(`"tools/call"`)) && bytes.Contains(body, []byte(`design_generate`)) {
+			panic(http.ErrAbortHandler) // the request arrived; the connection drops before an answer
+		}
+		inner.ServeHTTP(w, req)
+	}))
+	t.Cleanup(cut.Close)
+	r.setting("design_url", cut.URL)
+	if _, err := r.call("media_image_generate", `{"prompt":"y","provider":"pixellab"}`); err == nil {
+		t.Fatal("want an error")
+	}
+	rows := r.rows()
+	if len(rows) != 1 || rows[0].Status != StatusUnknown || rows[0].EstimateUSD <= 0 || r.spend() != rows[0].EstimateUSD {
+		t.Fatalf("rows %+v spend %v", rows, r.spend())
 	}
 }
 
@@ -451,7 +470,8 @@ func TestSpendToolAndRoute(t *testing.T) {
 func TestToolsAndSettings(t *testing.T) {
 	man := New().Manifest()
 	want := map[string]module.Level{"media_image_generate": module.LevelAct, "media_image_edit": module.LevelAct, "media_vectorize": module.LevelAct,
-		"media_voice": module.LevelAct, "media_sfx": module.LevelAct, "media_music": module.LevelAct, "media_spend": module.LevelRead}
+		"media_voice": module.LevelAct, "media_sfx": module.LevelAct, "media_music": module.LevelAct, "media_spend": module.LevelRead,
+		"media_estimate": module.LevelRead}
 	for _, tl := range man.Tools {
 		lv, ok := want[tl.Name]
 		if !ok || lv != tl.Level {
@@ -463,7 +483,7 @@ func TestToolsAndSettings(t *testing.T) {
 			t.Errorf("%s schema: %v", tl.Name, err)
 		}
 		props, _ := schema["properties"].(map[string]any)
-		if tl.Name != "media_spend" && props["timeout_seconds"] == nil {
+		if tl.Level == module.LevelAct && props["timeout_seconds"] == nil {
 			t.Errorf("%s has no timeout_seconds", tl.Name)
 		}
 		if props["override_cap"] != nil {
@@ -519,4 +539,26 @@ func contains(xs []string, s string) bool {
 		}
 	}
 	return false
+}
+
+// media_estimate quotes without calling a paid tool or writing the ledger.
+func TestEstimateTool(t *testing.T) {
+	r := start(t)
+	out, err := r.h.Tool("media_estimate", `{"tool":"media_image_generate","input":{"prompt":"x","provider":"retro-diffusion","model":"rd_fast__default"}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, ok := out.(Quote)
+	if !ok || q.EstimateUSD != 0.03 || q.WouldAsk {
+		t.Fatalf("quote %+v", out)
+	}
+	if n := r.design.count("design_generate"); n != 0 {
+		t.Fatalf("design_generate called %d times", n)
+	}
+	if len(r.rows()) != 0 {
+		t.Fatal("the estimate wrote the ledger")
+	}
+	if _, err := r.h.Tool("media_estimate", `{"tool":"design_generate"}`); err == nil {
+		t.Fatal("a suite tool name must be refused")
+	}
 }
