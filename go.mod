@@ -10,6 +10,7 @@ tool (
 require (
 	github.com/hollis-labs/substrate v0.1.1-0.20261129211305-786189ce2e4c
 	github.com/hollis-labs/surface v0.27.4
+	github.com/modelcontextprotocol/go-sdk v1.8.0
 )
 
 require (
@@ -63,7 +64,6 @@ require (
 	github.com/jackc/puddle/v2 v2.2.3 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/mfridman/interpolate v0.0.2 // indirect
-	github.com/modelcontextprotocol/go-sdk v1.8.0 // indirect
 	github.com/ncruces/go-strftime v1.1.0 // indirect
 	github.com/oklog/ulid/v2 v2.1.2 // indirect
 	github.com/openai/openai-go/v3 v3.61.0 // indirect

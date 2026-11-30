@@ -19,3 +19,5 @@ modules:
   - trackers
   - terminal
   - browser
+  # Studio's own (modules/media): the only way agents reach paid media generation, within the owner's spend limits.
+  - media
