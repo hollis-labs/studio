@@ -35,3 +35,18 @@ Data lives under `$XDG_DATA_HOME/surface/studio`, or `STUDIO_DATA_DIR`. The addr
 Surface is pinned exactly and identically in `go.mod`, `package.json` (`@hollis-labs/surface-*`) and `ui.lock.json`
 (`ref`). Substrate is the version that Surface release requires. To move: set all three to the new release,
 `npm install`, `npx surface-ui sync`, `go mod tidy`, `make generate`, `make check`, and commit.
+
+## Releases and deploys
+
+- `ci.yml` runs every check on pull requests and on `main`.
+- `build.yml` builds on push to `main`, never on pull requests (the repository is public). It runs Substrate's
+  `go-app-build`: tests on a hosted runner, the build on the self-hosted build runner. The artifact is
+  `studio-<sha12>`, with `deploy.yaml` inside the tarball.
+- `deploy.yaml` lets `fleet-install deploy studio --run <build run id> --repo hollis-labs/studio --target linux-studio`:
+  1. back up every SQLite store;
+  2. install the binary;
+  3. reload the Cerberus resource `studio`;
+  4. poll `/healthz`.
+- Run `scripts/predeploy-stores --target linux-studio` on the host first. It refuses when the live data dir holds a
+  store `deploy.yaml` doesn't list; add any new module store there.
+- After a deploy, `/api/version` reports the commit (`app_revision`, `app_modified`) and the Surface versions.
