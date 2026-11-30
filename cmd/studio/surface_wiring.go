@@ -13,7 +13,6 @@ import (
 	_ "github.com/hollis-labs/surface/modules/builder"
 	_ "github.com/hollis-labs/surface/modules/workbench"
 	_ "github.com/hollis-labs/surface/modules/workflows"
-	_ "github.com/hollis-labs/surface/modules/work"
 	_ "github.com/hollis-labs/surface/modules/trackers"
 	_ "github.com/hollis-labs/surface/modules/terminal"
 	_ "github.com/hollis-labs/surface/modules/browser"
@@ -29,4 +28,4 @@ const (
 )
 
 // surfaceModules is the start order.
-var surfaceModules = []string{"chat", "files", "viewer", "align", "drafts", "notes", "diagram", "builder", "workbench", "workflows", "work", "trackers", "terminal", "browser", "media", "assets", "create"}
+var surfaceModules = []string{"chat", "files", "viewer", "align", "drafts", "notes", "diagram", "builder", "workbench", "workflows", "trackers", "terminal", "browser", "media", "assets", "create"}
