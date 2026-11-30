@@ -60,3 +60,4 @@ function Button({
 }
 
 export { Button, buttonVariants }
+// tamper proof: must fail CI
