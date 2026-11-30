@@ -23,7 +23,7 @@ Data lives under `$XDG_DATA_HOME/surface/studio`, or `STUDIO_DATA_DIR`. The addr
 
 - `cmd/studio/surface.yaml` lists the modules. `make generate` writes the Go wiring and
   `web/src/generated/studio.ts`; everything else in `cmd/studio/` is generated and committed.
-- Surface modules mounted: chat, files, viewer, align, drafts, notes, diagram, builder, workbench, workflows, work,
+- Surface modules mounted: chat, files, viewer, align, drafts, notes, diagram, builder, workbench, workflows,
   trackers, terminal, browser. Studio's own modules go in `modules/<id>/`: media, assets and create
   (modules/README.md).
 - Surface's modules arrive as `@surface/modules/<id>`, resolved by `surfacePage()` from the Surface Go module this

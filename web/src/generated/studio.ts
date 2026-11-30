@@ -10,13 +10,12 @@ import m6 from "@surface/modules/diagram"
 import m7 from "@surface/modules/builder"
 import m8 from "@surface/modules/workbench"
 import m9 from "@surface/modules/workflows"
-import m10 from "@surface/modules/work"
-import m11 from "@surface/modules/trackers"
-import m12 from "@surface/modules/terminal"
-import m13 from "@surface/modules/browser"
-import m14 from "../../../modules/media/web/index"
-import m15 from "../../../modules/assets/web/index"
-import m16 from "../../../modules/create/web/index"
+import m10 from "@surface/modules/trackers"
+import m11 from "@surface/modules/terminal"
+import m12 from "@surface/modules/browser"
+import m13 from "../../../modules/media/web/index"
+import m14 from "../../../modules/assets/web/index"
+import m15 from "../../../modules/create/web/index"
 
 export const app = { name: "studio", title: "Studio" }
 
@@ -31,11 +30,10 @@ export const modules: Record<string, ModuleWeb> = {
   "builder": m7,
   "workbench": m8,
   "workflows": m9,
-  "work": m10,
-  "trackers": m11,
-  "terminal": m12,
-  "browser": m13,
-  "media": m14,
-  "assets": m15,
-  "create": m16,
+  "trackers": m10,
+  "terminal": m11,
+  "browser": m12,
+  "media": m13,
+  "assets": m14,
+  "create": m15,
 }
