@@ -13,7 +13,7 @@ Needs Go 1.26.11+ and Node 22+.
 
 ```sh
 make build        # copy gate, generate the wiring, build the page, build bin/studio
-make serve        # build, then serve http://127.0.0.1:8340 with a throwaway data dir
+make serve        # build, then serve http://127.0.0.1:8191 with a throwaway data dir
 ./bin/studio      # serve with the real data dir
 ```
 

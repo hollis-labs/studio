@@ -1,0 +1,33 @@
+# fleet-install descriptor. Deploy with an explicit target:
+#   fleet-install deploy studio --run <build run id> --repo hollis-labs/studio --target linux-studio [--dry-run]
+# No host names here: this repository is public (scripts/scan-public).
+schema: fleet-deploy/v1
+app: studio
+repo: hollis-labs/studio
+artifact: {name: "studio-{sha12}", tarball: "studio_{version}_{os}_{arch}.tar.gz", sums: SHA256SUMS}
+targets:
+  # Cerberus-managed: resource `studio` runs ~/.local/bin/studio with STUDIO_DATA_DIR in its env file.
+  # Every *.db under the data dir is listed in preflight; a missing one is skipped by fleet-install.
+  # scripts/predeploy-stores refuses a deploy when the live data dir holds a store not listed here.
+  # A new module store also goes into the host backup sources (tell the Cerberus Lead).
+  - id: linux-studio
+    when: {os: linux, arch: amd64}
+    binary: studio
+    install_root: ~/.local/share/fleet/releases/studio
+    symlinks:
+      - path: ~/.local/bin/studio
+    preflight:
+      - {kind: sqlite_backup, db: ~/.local/share/studio/surface.db, dest: "{backup_dir}/studio-{version}/surface.db"}
+      - {kind: sqlite_backup, db: ~/.local/share/studio/chat.db, dest: "{backup_dir}/studio-{version}/chat.db"}
+      - {kind: sqlite_backup, db: ~/.local/share/studio/agents/studio/nanite.db, dest: "{backup_dir}/studio-{version}/agents-studio-nanite.db"}
+      - {kind: sqlite_backup, db: ~/.local/share/studio/modules/align/align.db, dest: "{backup_dir}/studio-{version}/modules-align-align.db"}
+      - {kind: sqlite_backup, db: ~/.local/share/studio/modules/builder/builder.db, dest: "{backup_dir}/studio-{version}/modules-builder-builder.db"}
+      - {kind: sqlite_backup, db: ~/.local/share/studio/modules/diagram/diagram.db, dest: "{backup_dir}/studio-{version}/modules-diagram-diagram.db"}
+      - {kind: sqlite_backup, db: ~/.local/share/studio/modules/drafts/drafts.db, dest: "{backup_dir}/studio-{version}/modules-drafts-drafts.db"}
+      - {kind: sqlite_backup, db: ~/.local/share/studio/modules/files/files.db, dest: "{backup_dir}/studio-{version}/modules-files-files.db"}
+      - {kind: sqlite_backup, db: ~/.local/share/studio/modules/trackers/trackers.db, dest: "{backup_dir}/studio-{version}/modules-trackers-trackers.db"}
+      - {kind: sqlite_backup, db: ~/.local/share/studio/modules/work/work.db, dest: "{backup_dir}/studio-{version}/modules-work-work.db"}
+      - {kind: sqlite_backup, db: ~/.local/share/studio/modules/workflows/workflows.db, dest: "{backup_dir}/studio-{version}/modules-workflows-workflows.db"}
+    restart:
+      - {via: cerberus, resource: studio, verb: reload, run: true}
+    health: {url: "http://127.0.0.1:8191/healthz", expect_status: [200], timeout: 60s}

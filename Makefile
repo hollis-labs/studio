@@ -39,6 +39,6 @@ ui-verify: node_modules
 # What CI runs, in order.
 check: scan ui-verify typecheck build vet test
 
-# Build, then serve on 127.0.0.1:8340 with a throwaway data dir unless STUDIO_DATA_DIR is set.
+# Build, then serve on 127.0.0.1:8191 with a throwaway data dir unless STUDIO_DATA_DIR is set.
 serve: build
 	STUDIO_DATA_DIR=$${STUDIO_DATA_DIR:-$$(mktemp -d)} ./bin/studio
