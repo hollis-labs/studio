@@ -146,9 +146,10 @@ var toolText = map[string]struct{ desc, props string }{
 	"media_image_generate": {
 		"Generate images with the design suite (design_generate). The only way to make paid images: the call is estimated, checked against the owner's spend limits (over a limit, the owner is asked on a card first) and recorded with its cost. " +
 			"provider: codex-imagegen (default, subscription, no per-call cost), openrouter (any image model, set model; see design_models), openai-api, google-api, recraft (output vector gives SVG), retro-diffusion and pixellab (pixel art). " +
+			"retro-diffusion takes its style in model, not style: rd_fast__default ($0.03), rd_plus__default (default, $0.06) or rd_pro__default ($0.18); sizes up to 256x256. " +
 			"Waits for the job and returns the assets with cost_usd, cost_is_estimate, spend_today_usd and a one-line cost.",
 		`"prompt":{"type":"string"},"provider":{"type":"string","description":"codex-imagegen (default), openrouter, openai-api, google-api, recraft, retro-diffusion, pixellab"},` +
-			`"model":{"type":"string"},"size":{"type":"string","description":"WxH, e.g. 1024x1024 (default)"},"transparent":{"type":"boolean"},` +
+			`"model":{"type":"string","description":"openrouter: the image model (see design_models); retro-diffusion: the style, e.g. rd_fast__default; google-api: the model"},"size":{"type":"string","description":"WxH, e.g. 1024x1024 (default)"},"transparent":{"type":"boolean"},` +
 			`"n":{"type":"integer","description":"Images, 1-4. Default 1."},"style":{"type":"string"},"quality":{"type":"string","description":"openai-api: low, medium (default) or high"},` +
 			`"output":{"type":"string","description":"recraft: vector (default) or raster"},"seed":{"type":"integer"},`},
 	"media_image_edit": {

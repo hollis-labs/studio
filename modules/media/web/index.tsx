@@ -172,12 +172,12 @@ function SpendView({ win, desk, api }: ViewProps) {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Time</TableHead>
                     <TableHead>Tool</TableHead>
-                    <TableHead>Provider / model</TableHead>
                     <TableHead className="text-right">Cost</TableHead>
-                    <TableHead>Basis</TableHead>
                     <TableHead>Status</TableHead>
+                    <TableHead>Basis</TableHead>
+                    <TableHead>Provider / model</TableHead>
+                    <TableHead>Time</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -185,10 +185,13 @@ function SpendView({ win, desk, api }: ViewProps) {
                     const st = STATUS[c.status] ?? { label: c.status, tone: "neutral" as BadgeTone }
                     return (
                       <TableRow key={c.id} title={[c.summary, c.cost_note, c.error].filter(Boolean).join("\n")}>
-                        <TableCell>{time(c.created_at)}</TableCell>
                         <TableCell>{c.tool}</TableCell>
-                        <TableCell>{[c.provider, c.model].filter(Boolean).join(" / ") || "unknown"}</TableCell>
                         <TableCell className="text-right">{money(rowCost(c))}</TableCell>
+                        <TableCell>
+                          <Badge size="xs" tone={st.tone} dot>
+                            {st.label}
+                          </Badge>
+                        </TableCell>
                         <TableCell>
                           {c.status === "denied" || c.status === "failed" ? (
                             <Text variant="meta" tone="muted">not charged</Text>
@@ -198,11 +201,8 @@ function SpendView({ win, desk, api }: ViewProps) {
                             </Badge>
                           )}
                         </TableCell>
-                        <TableCell>
-                          <Badge size="xs" tone={st.tone} dot>
-                            {st.label}
-                          </Badge>
-                        </TableCell>
+                        <TableCell>{[c.provider, c.model].filter(Boolean).join(" / ") || "unknown"}</TableCell>
+                        <TableCell>{time(c.created_at)}</TableCell>
                       </TableRow>
                     )
                   })}
