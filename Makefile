@@ -1,0 +1,44 @@
+# Studio: a Surface app (bin/studio). Surface's modules come from hollis-labs/surface;
+# Studio's own modules live in modules/.
+SURFACE := go tool surface
+APP     := cmd/studio/surface.yaml
+
+.PHONY: build generate binary test vet typecheck scan ui-verify check serve
+
+# The page and the binary: bin/studio. The copy gate runs first; an edited registry copy fails the build.
+build: ui-verify
+	$(SURFACE) build -f $(APP)
+
+# Regenerate the wiring after editing cmd/studio/surface.yaml.
+generate:
+	$(SURFACE) generate -f $(APP)
+
+# The binary only, with whatever page was last built.
+binary: generate
+	go build -o bin/studio ./cmd/studio
+
+node_modules: package-lock.json
+	npm ci
+	@touch node_modules
+
+test:
+	go test -race ./...
+
+vet:
+	go vet ./...
+
+typecheck: node_modules
+	npx tsc --noEmit -p tsconfig.json
+
+scan:
+	python3 scripts/scan-public --ref HEAD
+
+ui-verify: node_modules
+	npm run ui:verify
+
+# What CI runs, in order.
+check: scan ui-verify typecheck build vet test
+
+# Build, then serve on 127.0.0.1:8340 with a throwaway data dir unless STUDIO_DATA_DIR is set.
+serve: build
+	STUDIO_DATA_DIR=$${STUDIO_DATA_DIR:-$$(mktemp -d)} ./bin/studio

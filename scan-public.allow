@@ -1,0 +1,2 @@
+# Reviewed allowances for scripts/scan-public (RULE-ID PATH-GLOB REASON). Allowed findings are still printed.
+generic-api-key ui.lock.json SHA-256 content hashes of copied Surface registry files; the item name key-value-strip trips the generic-api-key pattern. Hashes, not secrets.

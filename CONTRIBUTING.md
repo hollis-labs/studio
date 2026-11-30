@@ -1,0 +1,20 @@
+# Contributing
+
+1. **Branch** as `<type>/<short-slug>` (`feat`, `fix`, `docs`, `chore`). Change one thing.
+2. **Run the checks:** `make check` (public scan, copy gate, typecheck, build, vet, race tests). After editing
+   `cmd/studio/surface.yaml`, run `make generate` and commit what it writes; CI fails when the wiring is stale.
+3. **Open a pull request** against `main`. Say what it does, what it leaves alone, and which checks ran with what came back.
+
+Commit subjects are conventional commits: type, optional scope, colon, summary.
+
+## Things that matter here
+
+- **The repository is public.** No secrets, host names, private addresses or personal paths, in files, commits or
+  pull requests. `make scan` (`scripts/scan-public`) checks the tree and the history, and CI runs it first.
+- **Never edit `web/src/components/`.** Those are registry copies. A different look is a change in Surface's
+  registry or theme, released and synced here. An app-wide look of Studio's own goes under `:root` in
+  `web/src/index.css`, nowhere else.
+- **A module imports `github.com/hollis-labs/surface/module` and nothing else of Surface.** A core change it needs is a
+  Surface change, made there.
+- **Keep `cmd/studio/webui/dist/.gitkeep`.** `go:embed` needs it; don't commit a built page.
+- **Experiments use a throwaway `STUDIO_DATA_DIR`.**

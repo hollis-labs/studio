@@ -1,0 +1,21 @@
+# Studio: the Manifold content and design app. The Surface core plus Surface's modules (from
+# hollis-labs/surface) and Studio's own (modules/ here). `make build` = `go tool surface build -f cmd/studio/surface.yaml`.
+# The set follows the Studio design; add a left-out module back only with a reason in the PR.
+app: studio
+title: Studio
+addr: 127.0.0.1:8340
+modules:
+  - chat
+  - files
+  - viewer
+  - align
+  - drafts
+  - notes
+  - diagram
+  - builder
+  - workbench
+  - workflows
+  - work
+  - trackers
+  - terminal
+  - browser

@@ -1,0 +1,10 @@
+/bin/
+/node_modules/
+# The fleet build (go-app-build) stages its tarballs here before go build; left untracked it
+# stamps the binary vcs.modified=true.
+/dist/
+/cmd/*/webui/dist/*
+!/cmd/*/webui/dist/.gitkeep
+# Written by surfacePage() at build time; the path is this machine's.
+/web/src/generated/surface-modules.css
+.DS_Store
