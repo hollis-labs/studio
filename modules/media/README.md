@@ -27,6 +27,14 @@ wait for the suite's job: 300 by default, 1800 at most).
 The tools are at the act level on purpose. The spend policy decides when the owner is asked. At the write level,
 the chat would also ask before every call.
 
+## From a view: `POST /api/m/media/run`
+
+A view makes the same calls with `POST /api/m/media/run` and a body of `{tool, input}`. The Assets page's
+**Variations** uses it. It runs the tool's own code, so the estimate, the limits and approval card, the call and the
+ledger are the same as for the agent. Only this module's `media_*` tools are accepted; any other name, or an input
+that isn't an object, is a 400 and reaches nothing. A tool's own refusal is a 422 carrying its message. The call runs
+on a context detached from the request, so a page that goes away mid-call doesn't cut it off into an unknown outcome.
+
 ## The spend rules
 
 1. **Estimate.** Neither suite has a dry run. A suite works out its estimate only when the job is submitted. So

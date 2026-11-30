@@ -21,6 +21,7 @@ targets:
       - {kind: sqlite_backup, db: ~/.local/share/studio/chat.db, dest: "{backup_dir}/studio-{version}/chat.db"}
       - {kind: sqlite_backup, db: ~/.local/share/studio/agents/studio/nanite.db, dest: "{backup_dir}/studio-{version}/agents-studio-nanite.db"}
       - {kind: sqlite_backup, db: ~/.local/share/studio/modules/align/align.db, dest: "{backup_dir}/studio-{version}/modules-align-align.db"}
+      - {kind: sqlite_backup, db: ~/.local/share/studio/modules/assets/assets.db, dest: "{backup_dir}/studio-{version}/modules-assets-assets.db"}
       - {kind: sqlite_backup, db: ~/.local/share/studio/modules/builder/builder.db, dest: "{backup_dir}/studio-{version}/modules-builder-builder.db"}
       - {kind: sqlite_backup, db: ~/.local/share/studio/modules/diagram/diagram.db, dest: "{backup_dir}/studio-{version}/modules-diagram-diagram.db"}
       - {kind: sqlite_backup, db: ~/.local/share/studio/modules/drafts/drafts.db, dest: "{backup_dir}/studio-{version}/modules-drafts-drafts.db"}
