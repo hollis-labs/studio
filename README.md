@@ -27,8 +27,11 @@ Data lives under `$XDG_DATA_HOME/surface/studio`, or `STUDIO_DATA_DIR`. The addr
   `web/src/generated/studio.ts`; everything else in `cmd/studio/` is generated and committed.
 - Surface modules mounted: chat, files, viewer, align, drafts, notes, diagram, builder, workbench, workflows,
   trackers, terminal, browser. Studio's own modules go in `modules/<id>/`: media, assets, create,
-  bench (the Component Workbench) and projects (projects and tags; it takes the id of Surface's own projects
-  module, which Studio does not mount) (modules/README.md).
+  bench (the Component Workbench), projects (projects and tags; it takes the id of Surface's own projects
+  module, which Studio does not mount) and stage (scripted demos of Studio recorded as MP4s) (modules/README.md).
+- Stage's recordings are files in the data directory (`modules/stage/runs/<run id>/`), not rows; `stage.keep_runs`
+  (default 50) bounds them. A run starts this binary as a disposable instance (throwaway HOME and data dir, its own
+  port, media endpoints dead) and headless Chrome, each in its own process group, and stops both by group.
 - Surface's modules arrive as `@surface/modules/<id>`, resolved by `surfacePage()` from the Surface Go module this
   repository requires.
 - The page has a second entry, `web/specimen.html`: one gallery specimen alone, which the Component Workbench frames

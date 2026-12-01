@@ -28,6 +28,7 @@ targets:
       - {kind: sqlite_backup, db: ~/.local/share/studio/modules/files/files.db, dest: "{backup_dir}/studio-{version}/modules-files-files.db"}
       - {kind: sqlite_backup, db: ~/.local/share/studio/modules/media/media.db, dest: "{backup_dir}/studio-{version}/modules-media-media.db"}
       - {kind: sqlite_backup, db: ~/.local/share/studio/modules/projects/projects.db, dest: "{backup_dir}/studio-{version}/modules-projects-projects.db"}
+      - {kind: sqlite_backup, db: ~/.local/share/studio/modules/stage/stage.db, dest: "{backup_dir}/studio-{version}/modules-stage-stage.db"}
       - {kind: sqlite_backup, db: ~/.local/share/studio/modules/trackers/trackers.db, dest: "{backup_dir}/studio-{version}/modules-trackers-trackers.db"}
       - {kind: sqlite_backup, db: ~/.local/share/studio/modules/workflows/workflows.db, dest: "{backup_dir}/studio-{version}/modules-workflows-workflows.db"}
     restart:

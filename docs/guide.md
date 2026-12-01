@@ -12,6 +12,7 @@ knows which window is in front. Open anything from the menu or the command palet
 | **Projects** | What the work is for (a series, a game, a set of assets). The current project and its tags are recorded on every generation, so spend shows per project and per tag. *Related* holds references to anything else in the system: Tesseract records, Align proposals, notes, other projects. |
 | **Media spend** | Today's spend against the daily limit, by provider, project and tag, and each call with its cost and whether that cost was reported or estimated. |
 | **Component Workbench** | Any Surface component on its own, live in the theme: palette, light or dark, type style, width (390 / 768 / 1280, at 100% or fit), and two looks side by side. Mark what you see, discuss it with the agent, export the feedback as a note. |
+| **Stage** | Scripted demos of Studio, recorded as videos in a throwaway Studio of their own: a scenario of steps, *Run*, the recording with each step at its time, *Open in Viewer*, *Download*. |
 | **Viewer** | Open a file to look at it and mark it, including timed marks on audio and video. |
 
 The rest of the desk (chat, files, notes, drafts, diagrams, Align, trackers, terminal, browser) is Surface's.
@@ -49,9 +50,21 @@ It knows the current project and records its work under it. Ask it to link relat
 - A project can be cited as `studio.project:<slug>`. Inside Studio it shows as a chip; the agent resolves it
   with `cite_resolve`.
 
+## Stage: demos of Studio
+
+- **Stage** records a short scripted demo of Studio as a video: open a view, caption it, point at what matters, click
+  through. Start from an example ("Tour of Create", "Projects on a phone"): **Duplicate**, edit the steps, **Run**.
+- Each run plays in a throwaway Studio of its own, in a headless browser at 1280×800 or 390×844: your data is not
+  touched and nothing is generated or spent. The recordings are kept in Studio's data directory (the newest 50, by
+  default; `stage.keep_runs`).
+- A run shows the video with its steps at their times (click one to jump there); **Open in Viewer** to mark moments.
+- Ask the agent with Stage in front ("a 30-second demo of Projects on a phone"): it works as the director, writes the
+  scenario, records it and fixes what fails.
+
 ## What Studio does not do yet
 
 - Video and 3D generation. Video waits for the video suite's source to be in a repository; 3D needs a
   credits-to-dollars rule.
 - Proposing Workbench changes to Surface as pull requests.
-- Stage (agent-driven prototypes and demo recordings): it will be planned before it is built.
+- Stage records Studio only: not other websites or apps, not anyone's signed-in session, no live watching, no
+  voice-over or captions from the suites.
