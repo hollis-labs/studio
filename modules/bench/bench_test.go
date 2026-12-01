@@ -49,7 +49,17 @@ func (f *fakeRegistry) count() int {
 	return len(f.asked)
 }
 
-const buttonURL = "https://raw.githubusercontent.com/hollis-labs/surface/v0.27.8/registry/r/button.json"
+// pinnedRef is the Surface tag the embedded catalogue was generated at (it moves with every
+// version-line bump, so tests read it rather than naming a version).
+var pinnedRef = func() string {
+	c, err := loadCatalogue(catalogueJSON)
+	if err != nil {
+		panic(err)
+	}
+	return c.Registry.Ref
+}()
+
+var buttonURL = "https://raw.githubusercontent.com/hollis-labs/surface/" + pinnedRef + "/registry/r/button.json"
 
 type rig struct {
 	m        *mod
@@ -212,28 +222,28 @@ func TestToolLevelsAndSchemas(t *testing.T) {
 
 // bench_source fetches only Surface's registry files at the pinned ref on the one host.
 func TestSourceAllowList(t *testing.T) {
-	const ref = "v0.27.8"
-	ok := []string{buttonURL, "https://raw.githubusercontent.com/hollis-labs/surface/v0.27.8/registry/r/card-approval.json"}
+	ref := pinnedRef
+	ok := []string{buttonURL, "https://raw.githubusercontent.com/hollis-labs/surface/" + pinnedRef + "/registry/r/card-approval.json"}
 	for _, u := range ok {
 		if err := allowedSource(u, ref); err != nil {
 			t.Errorf("%s refused: %v", u, err)
 		}
 	}
 	refused := []string{
-		"http://raw.githubusercontent.com/hollis-labs/surface/v0.27.8/registry/r/button.json",               // not https
-		"https://raw.githubusercontent.com.evil.example/hollis-labs/surface/v0.27.8/registry/r/button.json", // another host
-		"https://example.com/hollis-labs/surface/v0.27.8/registry/r/button.json",
-		"https://user@raw.githubusercontent.com/hollis-labs/surface/v0.27.8/registry/r/button.json",
-		"https://raw.githubusercontent.com/hollis-labs/surface/main/registry/r/button.json",           // not the pinned ref
-		"https://raw.githubusercontent.com/hollis-labs/surface/v0.27.7/registry/r/button.json",        // another ref
-		"https://raw.githubusercontent.com/hollis-labs/other/v0.27.8/registry/r/button.json",          // another repo
-		"https://raw.githubusercontent.com/hollis-labs/surface/v0.27.8/registry/button.json",          // another path
-		"https://raw.githubusercontent.com/hollis-labs/surface/v0.27.8/registry/r/../../go.mod",       // a walk out
-		"https://raw.githubusercontent.com/hollis-labs/surface/v0.27.8/registry/r/%2e%2e/secret.json", // an escaped walk
-		"https://raw.githubusercontent.com/hollis-labs/surface/v0.27.8/registry/r/button.json?x=1",
-		"https://raw.githubusercontent.com/hollis-labs/surface/v0.27.8/registry/r/Button.json",
-		"https://raw.githubusercontent.com/hollis-labs/surface/v0.27.8/registry/r/button.txt",
-		"https://raw.githubusercontent.com:8443/hollis-labs/surface/v0.27.8/registry/r/button.json",
+		"http://raw.githubusercontent.com/hollis-labs/surface/" + pinnedRef + "/registry/r/button.json",               // not https
+		"https://raw.githubusercontent.com.evil.example/hollis-labs/surface/" + pinnedRef + "/registry/r/button.json", // another host
+		"https://example.com/hollis-labs/surface/" + pinnedRef + "/registry/r/button.json",
+		"https://user@raw.githubusercontent.com/hollis-labs/surface/" + pinnedRef + "/registry/r/button.json",
+		"https://raw.githubusercontent.com/hollis-labs/surface/main/registry/r/button.json",                     // not the pinned ref
+		"https://raw.githubusercontent.com/hollis-labs/surface/v0.27.7/registry/r/button.json",                  // another ref
+		"https://raw.githubusercontent.com/hollis-labs/other/" + pinnedRef + "/registry/r/button.json",          // another repo
+		"https://raw.githubusercontent.com/hollis-labs/surface/" + pinnedRef + "/registry/button.json",          // another path
+		"https://raw.githubusercontent.com/hollis-labs/surface/" + pinnedRef + "/registry/r/../../go.mod",       // a walk out
+		"https://raw.githubusercontent.com/hollis-labs/surface/" + pinnedRef + "/registry/r/%2e%2e/secret.json", // an escaped walk
+		"https://raw.githubusercontent.com/hollis-labs/surface/" + pinnedRef + "/registry/r/button.json?x=1",
+		"https://raw.githubusercontent.com/hollis-labs/surface/" + pinnedRef + "/registry/r/Button.json",
+		"https://raw.githubusercontent.com/hollis-labs/surface/" + pinnedRef + "/registry/r/button.txt",
+		"https://raw.githubusercontent.com:8443/hollis-labs/surface/" + pinnedRef + "/registry/r/button.json",
 	}
 	for _, u := range refused {
 		if err := allowedSource(u, ref); err == nil {
@@ -286,11 +296,11 @@ func TestSourceCacheAndErrors(t *testing.T) {
 	if _, err := r.h.Tool("bench_source", `{"specimen":"workflows/golden-samples"}`); err == nil || !strings.Contains(err.Error(), "composition") {
 		t.Errorf("composition: %v", err)
 	}
-	r.reg.files["https://raw.githubusercontent.com/hollis-labs/surface/v0.27.8/registry/r/badge.json"] = `<html>not json`
+	r.reg.files["https://raw.githubusercontent.com/hollis-labs/surface/"+pinnedRef+"/registry/r/badge.json"] = `<html>not json`
 	if _, err := r.h.Tool("bench_source", `{"item":"badge"}`); err == nil || !strings.Contains(err.Error(), "not a registry item") {
 		t.Errorf("bad json: %v", err)
 	}
-	r.reg.files["https://raw.githubusercontent.com/hollis-labs/surface/v0.27.8/registry/r/kbd.json"] = `{"name":"input","files":[{"path":"x","content":"y"}]}`
+	r.reg.files["https://raw.githubusercontent.com/hollis-labs/surface/"+pinnedRef+"/registry/r/kbd.json"] = `{"name":"input","files":[{"path":"x","content":"y"}]}`
 	if _, err := r.h.Tool("bench_source", `{"item":"kbd"}`); err == nil || !strings.Contains(err.Error(), "not that item") {
 		t.Errorf("wrong item: %v", err)
 	}
@@ -340,7 +350,7 @@ func TestExportMakesANote(t *testing.T) {
 	for _, want := range []string{
 		"# Workbench: Button, outline, in every size",
 		"- **Specimen:** `controls/button-outline` (Controls)",
-		"- **Registry item:** `button` at Surface v0.27.8",
+		"- **Registry item:** `button` at Surface " + pinnedRef,
 		"- **Variant:** outline",
 		"- **Frame A:** 1280 px, Nord (nord), dark, mixed type",
 		"- **Frame B:** 390 px, Light audit fixture (audit-light), light (the palette's own), mono type",

@@ -12,7 +12,7 @@ require (
 	github.com/hollis-labs/libs/agent/agentdir v0.6.0
 	github.com/hollis-labs/nanite v0.19.0
 	github.com/hollis-labs/substrate v0.1.1-0.20261129211305-786189ce2e4c
-	github.com/hollis-labs/surface v0.27.8
+	github.com/hollis-labs/surface v0.28.0
 	github.com/modelcontextprotocol/go-sdk v1.8.0
 )
 

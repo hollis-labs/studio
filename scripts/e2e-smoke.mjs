@@ -46,13 +46,8 @@ const ALLOWED_404 = new Set([
 const SPECIMEN = "controls/button-outline"
 // Known defects outside this repository: reported as "known", not failed. Each names the exact
 // console errors it covers; anything else on the view still fails. Remove an entry with its fix.
-const KNOWN = [
-  {
-    view: "surface.workflows",
-    match: /status of 404 .*\/api\/m\/surface\/(proposals|droppads)\)$/,
-    note: "Surface 0.27.8's core Workflows view reads align's proposals and droppads under /api/m/surface (404, shown in the view)",
-  },
-]
+// (Surface 0.28.0 fixed the one entry this had: the Workflows view's /api/m/surface 404s, surface#102.)
+const KNOWN = []
 const WIDTHS = [
   { width: 1280, height: 800 },
   { width: 390, height: 844 },
