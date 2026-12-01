@@ -41,6 +41,8 @@ ui-verify: node_modules
 # What CI runs, in order.
 check: scan ui-verify typecheck build vet test
 
-# Build, then serve on 127.0.0.1:8191 with a throwaway data dir unless STUDIO_DATA_DIR is set.
+# Build, then serve with a throwaway data dir AND a throwaway home, so the agent config
+# (~/.config/studio: keys and a rotate-on-use Warden credential) of a real install is never
+# read. Set STUDIO_DATA_DIR / STUDIO_HOME / STUDIO_ADDR to choose; default address 127.0.0.1:8191.
 serve: build
-	STUDIO_DATA_DIR=$${STUDIO_DATA_DIR:-$$(mktemp -d)} ./bin/studio
+	HOME=$${STUDIO_HOME:-$$(mktemp -d)} STUDIO_DATA_DIR=$${STUDIO_DATA_DIR:-$$(mktemp -d)} ./bin/studio

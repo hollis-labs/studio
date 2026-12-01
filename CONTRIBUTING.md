@@ -17,4 +17,7 @@ Commit subjects are conventional commits: type, optional scope, colon, summary.
 - **A module imports `github.com/hollis-labs/surface/module` and nothing else of Surface.** A core change it needs is a
   Surface change, made there.
 - **Keep `cmd/studio/webui/dist/.gitkeep`.** `go:embed` needs it; don't commit a built page.
-- **Experiments use a throwaway `STUDIO_DATA_DIR`.**
+- **Experiments use a throwaway `STUDIO_DATA_DIR` and a throwaway `HOME`** (or `SURFACE_AGENT_CONFIG` and
+  `SURFACE_AGENTS_DIR`): with only the data dir set, a local Studio reads the installed agent config in
+  `~/.config/studio`, including a rotate-on-use Warden credential. A test run killed mid-mint strands it, and
+  the installed app's minting stops until an operator re-enrolls. `make serve` isolates both.
