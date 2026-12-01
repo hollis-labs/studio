@@ -9,9 +9,11 @@ APP     := cmd/studio/surface.yaml
 build: ui-verify
 	$(SURFACE) build -f $(APP)
 
-# Regenerate the wiring after editing cmd/studio/surface.yaml.
-generate:
+# Regenerate the wiring after editing cmd/studio/surface.yaml, and the Component Workbench's
+# specimen catalogue (modules/bench/catalogue.json) from the installed gallery package.
+generate: node_modules
 	$(SURFACE) generate -f $(APP)
+	node scripts/bench-catalogue.mjs
 
 # The binary only, with whatever page was last built.
 binary: generate

@@ -24,10 +24,12 @@ Data lives under `$XDG_DATA_HOME/surface/studio`, or `STUDIO_DATA_DIR`. The addr
 - `cmd/studio/surface.yaml` lists the modules. `make generate` writes the Go wiring and
   `web/src/generated/studio.ts`; everything else in `cmd/studio/` is generated and committed.
 - Surface modules mounted: chat, files, viewer, align, drafts, notes, diagram, builder, workbench, workflows,
-  trackers, terminal, browser. Studio's own modules go in `modules/<id>/`: media, assets and create
-  (modules/README.md).
+  trackers, terminal, browser. Studio's own modules go in `modules/<id>/`: media, assets, create
+  and bench, the Component Workbench (modules/README.md).
 - Surface's modules arrive as `@surface/modules/<id>`, resolved by `surfacePage()` from the Surface Go module this
   repository requires.
+- The page has a second entry, `web/specimen.html`: one gallery specimen alone, which the Component Workbench frames
+  (modules/bench/README.md). `make generate` also writes `modules/bench/catalogue.json` from the gallery package.
 - The page draws with the Surface registry components in `web/src/components/ui`, installed copies at the ref in
   `ui.lock.json`. They are never edited here: `npm run ui:verify` fails the build when one differs from the registry.
 
