@@ -27,3 +27,7 @@ modules:
   # Studio's own (modules/bench): the Component Workbench. A gallery specimen live in any palette, mode, type and
   # width, marks over it, the design reviewer profile, and the feedback exported as a note.
   - bench
+  # Studio's own (modules/projects): projects and tags. What work is for: the current project media calls are
+  # recorded under, spend per project and per tag, a project's assets and its related things by reference.
+  # Surface's own projects module (the agent's project notes) is not mounted; this one takes the id.
+  - projects

@@ -68,7 +68,7 @@ func (r *rig) call(tool, in string) (*Result, error) {
 
 func (r *rig) rows() []Call {
 	r.t.Helper()
-	c, err := r.m.st.recent(context.Background(), 100)
+	c, err := r.m.st.recent(context.Background(), 100, match{})
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func (r *rig) rows() []Call {
 
 func (r *rig) spend() float64 {
 	r.t.Helper()
-	s, err := r.m.summary(context.Background(), 0)
+	s, err := r.m.summary(context.Background(), 0, Filter{})
 	if err != nil {
 		r.t.Fatal(err)
 	}

@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -68,7 +69,7 @@ func (m *mod) Manifest() module.Manifest {
 			ID: "media", Title: "Media spend", Icon: "receipt", Width: 760, Height: 620, Menu: true, Bare: true,
 			Render: module.Component("media/spend"),
 			Describe: func(ctx context.Context, h module.Host, w module.Window) (module.WindowContext, error) {
-				s, err := m.summary(ctx, 0)
+				s, err := m.summary(ctx, 0, Filter{})
 				if err != nil {
 					return module.WindowContext{Kind: "data", Ref: "media:spend"}, err
 				}
@@ -76,7 +77,22 @@ func (m *mod) Manifest() module.Manifest {
 					"day": s.Day, "spend_today_usd": s.SpendTodayUSD, "daily_limit_usd": s.DailyLimitUSD}}, nil
 			},
 		}},
-		Tools:    m.tools(),
+		Tools: m.tools(),
+		Commands: []module.Command{{
+			ID: "media.spend", Title: "Media: spend summary", Section: "Media", Hidden: true,
+			// For other modules (Projects): the same summary as media_spend and GET /spend.
+			Run: func(ctx context.Context, _ module.Host, args map[string]any) (any, error) {
+				f := Filter{Project: str(args, "project"), Tag: str(args, "tag"), Since: str(args, "since"), Asset: str(args, "asset")}
+				limit := 0
+				switch n := args["limit"].(type) {
+				case float64:
+					limit = int(n)
+				case int:
+					limit = n
+				}
+				return m.summary(ctx, min(max(limit, 0), 200), f)
+			},
+		}},
 		Store:    &module.Store{Migrations: migrations, Dir: "migrations"},
 		Settings: settings,
 		Slots: []module.Slot{{
@@ -85,6 +101,7 @@ func (m *mod) Manifest() module.Manifest {
 			Tools: []string{"media_spend", "media_image_generate", "media_image_edit", "media_vectorize", "media_voice", "media_sfx", "media_music"},
 			Where: "the spend ledger (media_spend)",
 			Instructions: "Paid generation goes through the media_* tools only. Each result carries its cost; say it when you report the result. " +
+				"Each call is recorded under the current project (or the project you pass) with its tags; media_spend breaks spend down by project and by tag. " +
 				"A call over the owner's limits waits for their approval on a card; if they deny it, do not try again unasked.",
 		}},
 	}
@@ -146,8 +163,19 @@ func (m *mod) Start(_ context.Context, h module.Host) error {
 	h.Handle("POST /run", http.HandlerFunc(m.runRoute))
 	h.Handle("POST /estimate", http.HandlerFunc(m.estimateRoute))
 	h.Handle("GET /spend", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		s, err := m.summary(r.Context(), 50)
+		q := r.URL.Query()
+		limit := 50
+		if n, err := strconv.Atoi(q.Get("limit")); err == nil && n >= 0 {
+			limit = min(n, 200)
+		}
+		s, err := m.summary(r.Context(), limit, Filter{Project: q.Get("project"), Tag: q.Get("tag"), Since: q.Get("since"), Asset: q.Get("asset")})
 		w.Header().Set("Content-Type", "application/json")
+		var bad *badFilter
+		if errors.As(err, &bad) {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+			return
+		}
 		if err != nil {
 			w.WriteHeader(http.StatusInternalServerError)
 			_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
@@ -187,39 +215,122 @@ func (m *mod) today() (day string, from, to time.Time, zone string) {
 	return from.Format("2006-01-02"), from, from.AddDate(0, 0, 1), zone
 }
 
-// Summary is the day's spend, the limits and the recent calls: the Spend view and media_spend.
+// Summary is the day's spend and the limits (always the whole day: the limits are on it), and
+// the spend of a period (today unless asked) by provider, by project and by tag, narrowed to a
+// project or a tag when asked, with the recent calls: the Spend view, media_spend and the
+// media.spend command.
 type Summary struct {
-	Day             string          `json:"day"`
-	Timezone        string          `json:"timezone"`
-	SpendTodayUSD   float64         `json:"spend_today_usd"`
-	DailyLimitUSD   float64         `json:"daily_limit_usd"`
-	PerCallLimitUSD float64         `json:"per_call_limit_usd"`
-	RemainingUSD    float64         `json:"remaining_today_usd"`
-	ByProvider      []ProviderSpend `json:"by_provider"`
-	Recent          []Call          `json:"recent"`
-	Note            string          `json:"note"`
+	Day             string  `json:"day"`
+	Timezone        string  `json:"timezone"`
+	SpendTodayUSD   float64 `json:"spend_today_usd"`
+	DailyLimitUSD   float64 `json:"daily_limit_usd"`
+	PerCallLimitUSD float64 `json:"per_call_limit_usd"`
+	RemainingUSD    float64 `json:"remaining_today_usd"`
+	// Filter is the question as understood; Period* are its answer.
+	Filter      Filter  `json:"filter"`
+	PeriodUSD   float64 `json:"period_usd"`
+	PeriodCalls int     `json:"period_calls"`
+	// ByProvider, ByProject and ByTag cover the period and the filter.
+	ByProvider []ProviderSpend `json:"by_provider"`
+	ByProject  []GroupSpend    `json:"by_project"`
+	ByTag      []GroupSpend    `json:"by_tag"`
+	// Assets are what the period's finished calls made, when the filter names a project or an asset.
+	Assets []LedgerAsset `json:"assets,omitempty"`
+	// Recent are the latest calls of the project or tag asked for (any period).
+	Recent []Call `json:"recent"`
+	Note   string `json:"note"`
 }
 
-func (m *mod) summary(ctx context.Context, recent int) (Summary, error) {
+// Filter narrows a spend question. Project is a slug, or "none" for calls made under no
+// project; Since is "today" (the default), "all", a date (2026-11-30, the day's start in
+// day_timezone), a time (RFC 3339) or an age in days or hours (7d: today and the six days
+// before it; 12h). Asset is "<suite>/<asset id>": the calls that made it.
+type Filter struct {
+	Project string `json:"project,omitempty"`
+	Tag     string `json:"tag,omitempty"`
+	Since   string `json:"since"`
+	Asset   string `json:"asset,omitempty"`
+	// From is where the period starts (UTC); "" for all time.
+	From string `json:"from,omitempty"`
+}
+
+type badFilter struct{ msg string }
+
+func (e *badFilter) Error() string { return e.msg }
+
+// period turns since into created_at bounds: from (inclusive) and to (exclusive), "" for open.
+func (m *mod) period(since string) (norm, from, to string, err error) {
+	_, start, end, _ := m.today()
+	loc := start.Location()
+	switch s := strings.ToLower(strings.TrimSpace(since)); {
+	case s == "" || s == "today":
+		return "today", ts(start), ts(end), nil
+	case s == "all":
+		return "all", "", "", nil
+	default:
+		if t, err := time.Parse(time.RFC3339, since); err == nil {
+			return since, ts(t), "", nil
+		}
+		if t, err := time.ParseInLocation("2006-01-02", s, loc); err == nil {
+			return s, ts(t), "", nil
+		}
+		if n, err := strconv.Atoi(s[:len(s)-1]); err == nil && n > 0 && n <= 3660 && len(s) > 1 {
+			switch s[len(s)-1] {
+			case 'd':
+				return s, ts(start.AddDate(0, 0, -(n - 1))), "", nil
+			case 'h':
+				return s, ts(m.now().Add(-time.Duration(n) * time.Hour)), "", nil
+			}
+		}
+	}
+	return "", "", "", &badFilter{fmt.Sprintf("since is today, all, a date (2026-11-30), a time (RFC 3339) or an age (7d, 12h), not %q", since)}
+}
+
+func (m *mod) summary(ctx context.Context, recent int, f Filter) (Summary, error) {
 	day, from, to, zone := m.today()
 	perCall, daily := m.limits()
 	spend, err := m.st.spend(ctx, from, to)
 	if err != nil {
 		return Summary{}, err
 	}
-	by, err := m.st.byProvider(ctx, from, to)
-	if err != nil {
+	f.Project, f.Tag, f.Asset = strings.ToLower(strings.TrimSpace(f.Project)), normTag(f.Tag), strings.TrimSpace(f.Asset)
+	if f.Asset != "" && !strings.Contains(f.Asset, "/") {
+		return Summary{}, &badFilter{"asset is <suite>/<asset id>, such as design/ast_01"}
+	}
+	var pFrom, pTo string
+	if f.Since, pFrom, pTo, err = m.period(f.Since); err != nil {
 		return Summary{}, err
 	}
-	calls := []Call{}
-	if recent > 0 {
-		if calls, err = m.st.recent(ctx, recent); err != nil {
+	f.From = pFrom
+	q := match{project: f.Project, tag: f.Tag, asset: f.Asset, from: pFrom, to: pTo}
+	out := Summary{Day: day, Timezone: zone, SpendTodayUSD: round4(spend), DailyLimitUSD: daily, PerCallLimitUSD: perCall,
+		RemainingUSD: round4(max(0, daily-spend)), Filter: f, Recent: []Call{},
+		Note: "Spend counts finished calls at their reported cost (their estimate when the suite gave none) and calls still running at their estimate. " +
+			"The limits are on the whole day; the period, by provider, by project and by tag follow the filter. A call with two tags counts under each tag."}
+	if out.PeriodUSD, out.PeriodCalls, err = m.st.total(ctx, q); err != nil {
+		return Summary{}, err
+	}
+	out.PeriodUSD = round4(out.PeriodUSD)
+	if out.ByProvider, err = m.st.byProvider(ctx, q); err != nil {
+		return Summary{}, err
+	}
+	if out.ByProject, err = m.st.byProject(ctx, q); err != nil {
+		return Summary{}, err
+	}
+	if out.ByTag, err = m.st.byTag(ctx, q); err != nil {
+		return Summary{}, err
+	}
+	if (f.Project != "" && f.Project != noProject) || f.Asset != "" {
+		if out.Assets, err = m.st.assets(ctx, q, 500); err != nil {
 			return Summary{}, err
 		}
 	}
-	return Summary{Day: day, Timezone: zone, SpendTodayUSD: round4(spend), DailyLimitUSD: daily, PerCallLimitUSD: perCall,
-		RemainingUSD: round4(max(0, daily-spend)), ByProvider: by, Recent: calls,
-		Note: "Spend counts finished calls at their reported cost (their estimate when the suite gave none) and calls still running at their estimate."}, nil
+	if recent > 0 {
+		if out.Recent, err = m.st.recent(ctx, recent, match{project: f.Project, tag: f.Tag, asset: f.Asset}); err != nil {
+			return Summary{}, err
+		}
+	}
+	return out, nil
 }
 
 func (m *mod) changed(id, status string) {

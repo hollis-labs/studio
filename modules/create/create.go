@@ -91,7 +91,7 @@ func (m *mod) Manifest() module.Manifest {
 		Slots: []module.Slot{{
 			Name: "create", About: "making images, sound effects, voice and music in the Create window, within the owner's spend limits",
 			Views: []string{"create"},
-			Tools: []string{"media_image_generate", "media_sfx", "media_voice", "media_music", "media_spend", "assets_search", "assets_get", "assets_open"},
+			Tools: []string{"media_image_generate", "media_sfx", "media_voice", "media_music", "media_spend", "assets_search", "assets_get", "assets_open", "projects_list"},
 			Where: "the media ledger (media_spend) and the asset library (assets_search)",
 			Instructions: "The Create window works without you: help with prompts, providers and choices. " +
 				"Anything you make goes through the media_* tools; say the cost line from the result. " +

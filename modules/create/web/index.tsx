@@ -9,6 +9,11 @@
 // approval card and ledger apply. The page never reaches a suite. Results are shown through
 // the assets module (its index, file route, Viewer route), which is synced after each call so
 // the new asset shows at once.
+//
+// The Project picker in the header shows and sets the current project (the projects module's
+// routes; hidden when the app has no projects module). Generate passes the project and tags
+// shown here explicitly, so what a call is recorded under is what this window says, whatever
+// another window or the agent switches meanwhile.
 import { Icon, type ModuleWeb, useEvent, type ViewProps } from "@hollis-labs/surface-page/sdk"
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Badge, type BadgeTone } from "@/components/ui/badge"
@@ -106,6 +111,14 @@ interface Call {
   asset_ids: string[] | null
   cost_is_estimate: boolean
   error?: string
+  project?: string
+  tags?: string[]
+}
+
+/** The projects module's GET /list, as far as this page reads it. */
+interface ProjectList {
+  current: string
+  projects: { slug: string; name: string; tags: string[] }[]
 }
 
 /** The assets module's GET /asset/{suite}/{id}, as far as this page reads it. */
@@ -546,6 +559,11 @@ function Studio({ win, desk, api }: ViewProps) {
   const [recent, setRecent] = useState<Call[] | null>(null)
   const [notes, setNotes] = useState<Record<string, string>>({})
   const [now, setNow] = useState(Date.now())
+  // The projects (null: the app has no projects module), the current one ("" none), and the
+  // tags this window adds to its calls.
+  const [projects, setProjects] = useState<ProjectList | null>(null)
+  const [projectNote, setProjectNote] = useState("")
+  const [tagsText, setTagsText] = useState("")
 
   const root = useRef<HTMLDivElement>(null)
   const width = useWidth(root)
@@ -628,6 +646,32 @@ function Studio({ win, desk, api }: ViewProps) {
     }
   }, [key, ready, request, spent])
 
+  // The projects and the current one.
+  const loadProjects = useCallback(() => {
+    call<ProjectList>("GET", "/api/m/projects/list?status=active").then(
+      (l) => setProjects(l),
+      () => setProjects(null),
+    )
+  }, [])
+  useEffect(loadProjects, [loadProjects])
+  useEvent("projects.changed", loadProjects)
+  const pickProject = (slug: string) => {
+    const v = slug === "_none" ? "" : slug
+    setProjects((l) => (l ? { ...l, current: v } : l))
+    call("POST", "/api/m/projects/current", { slug: v }).then(
+      () => setProjectNote(""),
+      (e) => {
+        setProjectNote(message(e))
+        loadProjects()
+      },
+    )
+  }
+  const projectName = (slug?: string) => projects?.projects.find((p) => p.slug === slug)?.name ?? slug ?? ""
+  const tagList = tagsText
+    .split(",")
+    .map((t) => t.trim())
+    .filter(Boolean)
+
   // The recent creations: media's ledger.
   const loadRecent = useCallback(() => {
     call<{ recent: Call[] }>("GET", "/api/m/media/spend").then(
@@ -663,8 +707,14 @@ function Studio({ win, desk, api }: ViewProps) {
     [desk, win.id, mode, shown.join(" ")],
   )
 
-  const generate = async (req = request) => {
+  const generate = async (asked = request) => {
     if (stageAll.busy) return
+    // What the call is recorded under: this window's project and tags, passed explicitly. A
+    // repeat ("Again") keeps the ones it was made with.
+    const req =
+      asked === request && projects
+        ? { ...asked, input: { ...asked.input, project: projects.current, ...(tagList.length ? { tags: tagList } : {}) } }
+        : asked
     const made = MODES.find((m) => m.tool === req.tool) ?? MODES[0]
     const suite = made.suite
     const base: Stage = { request: req, from: "run", mode: made.id }
@@ -1045,6 +1095,11 @@ function Studio({ win, desk, api }: ViewProps) {
                   <Badge size="xs" tone={st.tone} dot>
                     {st.label}
                   </Badge>
+                  {c.project && (
+                    <Badge size="xs" variant="outline" title={`Project ${projectName(c.project)}${c.tags?.length ? `; tags ${c.tags.join(", ")}` : ""}`}>
+                      {projectName(c.project)}
+                    </Badge>
+                  )}
                   <span className="min-w-0 flex-1 truncate">{c.summary}</span>
                   <span className="shrink-0">{when(c.created_at)}</span>
                 </ItemDescription>
@@ -1067,6 +1122,33 @@ function Studio({ win, desk, api }: ViewProps) {
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
+        {projects && (
+          <>
+            <Picker
+              label="Project"
+              value={projects.current || "_none"}
+              onChange={pickProject}
+              items={[
+                { value: "_none", label: "None" },
+                ...projects.projects.map((p) => ({ value: p.slug, label: p.name, detail: p.tags.length ? p.tags.join(", ") : undefined })),
+              ]}
+              wide
+            />
+            <Input
+              controlSize="xs"
+              value={tagsText}
+              onChange={(e) => setTagsText(e.target.value)}
+              placeholder="Tags: sandbox, homebrew"
+              aria-label="Tags for what you make here, comma separated"
+              className="w-40"
+            />
+          </>
+        )}
+        {projectNote && (
+          <Text variant="meta" tone="muted" role="status">
+            {projectNote}
+          </Text>
+        )}
       </ViewHeader>
       {wide ? (
         <div className="flex min-h-0 flex-1">

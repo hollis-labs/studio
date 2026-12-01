@@ -18,12 +18,15 @@ suite (voice, sound effects, music). Video and 3D are not covered yet.
 | `media_sfx` | `audio_sfx` | act |
 | `media_music` | `audio_music` | act |
 | `media_estimate` | none: what a media_* call would cost and whether the owner would be asked; calls no paid tool, writes nothing | read |
-| `media_spend` | none: today's spend, the limits, spend by provider, recent calls | read |
+| `media_spend` | none: today's spend and the limits; a period's spend by provider, by project and by tag (`project`, `tag`, `since` filters); recent calls | read |
 
 Inputs use the suite tools' own field names (`prompt`, `provider`, `model`, `size`, `n`, `seconds`, `duration_s`,
 ...). The suite's `override_cap` is never passed on. Every generation tool also takes `timeout_seconds` (how long to
 wait for the owner's answer when approval is needed: 600 by default, 3600 at most) and `wait_seconds` (how long to
 wait for the suite's job: 300 by default, 1800 at most).
+
+Every generation tool also takes `project` (a project's slug; `""` or `none` for no project) and `tags` (a list, or
+one comma-separated string). See **Projects and tags** below. Neither is passed to the suite.
 
 The tools are at the act level on purpose. The spend policy decides when the owner is asked. At the write level,
 the chat would also ask before every call.
@@ -90,6 +93,40 @@ approved after its call has failed. If a job is still running when the tool stop
 (every 30 s) reads the job's outcome. If a row was cut off before the suite answered (the app stopped mid-call), it
 is marked `unknown` and counts at its estimate.
 
+## Projects and tags
+
+Every call is recorded under a project and with tags, so spend can be read per project and per bucket.
+
+- **Which project.** The call's `project` when it has one (`""` or `none`: no project). Without one, the current
+  project: the module runs the projects module's `projects.current` command. When the projects module isn't
+  mounted, fails or doesn't answer within 2 s, the call has no project and goes ahead: a project never blocks a
+  generation. An explicit project is looked up with `projects.get` for its name and tags; one the projects module
+  says doesn't exist is refused before anything is estimated against the day or sent (a typo, not a reason to
+  record spend under a slug nobody has). If the lookup itself fails, the slug is recorded as given.
+- **Which tags.** The project's tags, then the call's own, each made a tag (lower case, dashes) and kept once, at
+  most 20. They are copied onto the row at call time, so a later change to the project leaves history as it was.
+- **The result** carries `project`, `project_name` and `tags`, and the cost line names the project:
+  `Cost $0.03 · Glitch / Channel 404 (today $0.20 of $25.00)`. Today and the limit are the whole day's; the limits
+  are not per project.
+
+**Reading it back.** `media_spend`, `GET /spend` and the hidden command `media.spend` (for the projects module)
+take the same filters and return the same summary:
+
+| Filter | |
+|---|---|
+| `since` | `today` (default), `all`, a date (`2026-11-30`, its start in `day_timezone`), an RFC 3339 time, or an age: `7d` (today and the six days before), `12h` |
+| `project` | a slug, or `none` for calls made under no project |
+| `tag` | one tag |
+| `asset` | `<suite>/<asset id>`: the calls that made it (the command and the route; the projects module asks with it) |
+
+The summary keeps today's spend and the limits (always the whole day) and adds `filter`, `period_usd`,
+`period_calls`, `by_provider`, `by_project` (key `""` is no project), `by_tag` (a call with two tags counts under
+each; untagged calls are not listed) over the period and filters, `assets` (what the matching finished calls made,
+when the filter names a project or an asset), and `recent` (the latest calls of the project or tag, any period).
+`GET /spend` takes `limit` (default 50) and answers 400 to a filter it can't read. The Spend view has period,
+project and tag pickers and **By project** and **By tag** sections; project names come from the projects module's
+`GET /api/m/projects/list` when the app has it.
+
 ## Settings
 
 All of these are owner-only. The agent can't change its own limits or redirect the calls.
@@ -106,7 +143,9 @@ All of these are owner-only. The agent can't change its own limits or redirect t
 
 `<data>/modules/media/media.db`, with one table, `calls` (the ledger): id, created_at (UTC), day (in
 `day_timezone`), suite, tool, provider, model, a short request summary, estimate_usd, actual_usd, cost_note,
-status (`approved_auto`, `approved_by_owner`, `denied`, `done`, `failed`, `unknown`), asset_ids, card_id, job_id and error.
+status (`approved_auto`, `approved_by_owner`, `denied`, `done`, `failed`, `unknown`), asset_ids, card_id, job_id, error,
+project (slug, `''` for none) and tags (a JSON array). Migration `0002_project_tags.sql` added the last two; rows from
+before keep project `''` and no tags.
 It is in `deploy.yaml`'s preflight backups.
 
 ## Limits of what it knows

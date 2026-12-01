@@ -38,6 +38,13 @@ aspects (for codex-imagegen and google-api the size is only a hint in the prompt
 4. **Recent creations** are media's ledger (`GET /api/m/media/spend`, `recent`): tool, cost, status, time. A row that
    made something shows it on the stage. The list refreshes on `media.changed`.
 
+**Project and tags.** The header has a **Project** picker (the projects module's `GET /api/m/projects/list`): it shows
+the current project and sets it (`POST /api/m/projects/current`; **None** clears it), and follows a switch made
+elsewhere (`projects.changed`). Beside it, an optional tags field (comma separated). Generate passes both in the
+input (`project`, `""` for None, and `tags`), so the call is recorded under what this window shows even if another
+window or the agent switches the current project meanwhile; **Again** repeats with the ones it was made with. Each
+recent creation shows its project. Without a projects module the picker is not shown and calls carry no project.
+
 Opening the view with `args.asset = "<suite>/<id>"` shows that asset on the stage. The window reports
 `ref: create:<mode>` and, as `selection`, the assets it shows.
 

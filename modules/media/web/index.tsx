@@ -1,8 +1,11 @@
-// The Spend view (media/spend): today's paid-generation spend against the daily limit, the
-// spend by provider, and the recent calls with their cost and status. It reads GET /spend and
-// refreshes on media.changed (a call started, was approved, denied, finished or failed).
+// The Spend view (media/spend): today's paid-generation spend against the daily limit, and a
+// period's spend (today unless chosen) by project, by tag and by provider, narrowed to a
+// project or a tag, with the recent calls and the project each was made under. It reads
+// GET /spend (since, project and tag as query) and refreshes on media.changed (a call started,
+// was approved, denied, finished or failed). Project names come from the projects module's
+// GET /list when the app has it; without it the slugs show.
 import { type ModuleWeb, useEvent, type ViewProps } from "@hollis-labs/surface-page/sdk"
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { Badge, type BadgeTone } from "@/components/ui/badge"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { KeyValueStrip } from "@/components/ui/key-value-strip"
@@ -10,6 +13,7 @@ import { MetaLine } from "@/components/ui/meta-line"
 import { Progress, ProgressLabel, ProgressValue } from "@/components/ui/progress"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { SectionLabel } from "@/components/ui/section-label"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Text } from "@/components/ui/text"
@@ -29,11 +33,19 @@ interface Call {
   status: string
   cost_is_estimate: boolean
   error?: string
+  project: string
+  tags: string[]
 }
 
 interface ProviderSpend {
   suite: string
   provider: string
+  calls: number
+  usd: number
+}
+
+interface GroupSpend {
+  key: string
   calls: number
   usd: number
 }
@@ -45,7 +57,12 @@ interface Summary {
   daily_limit_usd: number
   per_call_limit_usd: number
   remaining_today_usd: number
+  filter: { project?: string; tag?: string; since: string }
+  period_usd: number
+  period_calls: number
   by_provider: ProviderSpend[]
+  by_project: GroupSpend[]
+  by_tag: GroupSpend[]
   recent: Call[]
   note: string
 }
@@ -75,21 +92,121 @@ function time(iso: string): string {
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })
 }
 
+const ANY = "_any"
+const PERIODS = [
+  { value: "today", label: "Today" },
+  { value: "7d", label: "7 days" },
+  { value: "30d", label: "30 days" },
+  { value: "all", label: "All time" },
+]
+
+function Filter({
+  label,
+  value,
+  onChange,
+  items,
+}: {
+  label: string
+  value: string
+  onChange: (v: string) => void
+  items: { value: string; label: string }[]
+}) {
+  return (
+    <Select value={value} onValueChange={(v) => onChange(String(v ?? ANY))} items={items}>
+      <SelectTrigger size="sm" aria-label={label} className="max-w-48 min-w-24">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {items.map((o) => (
+          <SelectItem key={o.value} value={o.value}>
+            {o.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
+}
+
+/** A breakdown by project or by tag. */
+function Groups({ rows, label, name }: { rows: GroupSpend[]; label: string; name: (key: string) => string }) {
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>{label}</TableHead>
+          <TableHead className="text-right">Calls</TableHead>
+          <TableHead className="text-right">Spend</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {rows.map((g) => (
+          <TableRow key={g.key}>
+            <TableCell>{name(g.key)}</TableCell>
+            <TableCell className="text-right tabular-nums">{g.calls}</TableCell>
+            <TableCell className="text-right tabular-nums">{money(g.usd)}</TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  )
+}
+
+const uniq = (xs: string[]) => [...new Set(xs.filter(Boolean))]
+
 function SpendView({ win, desk, api }: ViewProps) {
   const [data, setData] = useState<Summary | null>(null)
   const [error, setError] = useState("")
+  const [since, setSince] = useState("today")
+  const [project, setProject] = useState(ANY)
+  const [tag, setTag] = useState(ANY)
+  // Project names, from the projects module when the app has it; the projects and tags to filter by.
+  const [names, setNames] = useState<Record<string, string>>({})
+  const [known, setKnown] = useState<{ projects: string[]; tags: string[] }>({ projects: [], tags: [] })
+
+  const query = useMemo(() => {
+    const p = new URLSearchParams({ since })
+    if (project !== ANY) p.set("project", project)
+    if (tag !== ANY) p.set("tag", tag)
+    return `spend?${p}`
+  }, [since, project, tag])
 
   const load = useCallback(() => {
-    api.get<Summary>("spend").then(
+    api.get<Summary>(query).then(
       (s) => {
         setData(s)
         setError("")
       },
       (e: unknown) => setError(e instanceof Error ? e.message : String(e)),
     )
+  }, [api, query])
+
+  const loadKnown = useCallback(() => {
+    fetch("/api/m/projects/list?status=all")
+      .then((r) => (r.ok ? (r.json() as Promise<{ projects: { slug: string; name: string }[]; tags: { tag: string }[] }>) : null))
+      .then((l) => {
+        if (!l) return
+        setNames(Object.fromEntries(l.projects.map((p) => [p.slug, p.name])))
+        setKnown((k) => ({ projects: uniq([...k.projects, ...l.projects.map((p) => p.slug)]), tags: uniq([...k.tags, ...l.tags.map((t) => t.tag)]) }))
+      })
+      .catch(() => {})
+    // Every project and tag the ledger has seen, too.
+    api.get<Summary>("spend?since=all&limit=0").then(
+      (s) =>
+        setKnown((k) => ({
+          projects: uniq([...k.projects, ...s.by_project.map((g) => g.key)]),
+          tags: uniq([...k.tags, ...s.by_tag.map((g) => g.key)]),
+        })),
+      () => {},
+    )
   }, [api])
+
   useEffect(load, [load])
-  useEvent("media.changed", load)
+  useEffect(loadKnown, [loadKnown])
+  useEvent("media.changed", () => {
+    load()
+    loadKnown()
+  })
+  useEvent("projects.changed", loadKnown)
   useEffect(() => desk.report(win.id, { kind: "data", ref: "media:spend" }), [desk, win.id])
 
   if (!data) {
@@ -100,15 +217,27 @@ function SpendView({ win, desk, api }: ViewProps) {
     )
   }
 
+  const projectName = (key: string) => (key === "" || key === "none" ? "No project" : (names[key] ?? key))
   const pct = data.daily_limit_usd > 0 ? Math.min(100, (data.spend_today_usd / data.daily_limit_usd) * 100) : data.spend_today_usd > 0 ? 100 : 0
   const tone: BadgeTone = pct >= 100 ? "destructive" : pct >= 80 ? "warning" : "neutral"
+  const periodLabel = PERIODS.find((p) => p.value === data.filter.since)?.label ?? data.filter.since
+  const narrowed = [data.filter.project ? projectName(data.filter.project) : "", data.filter.tag ? `tag ${data.filter.tag}` : ""].filter(Boolean)
 
   return (
     <div className="flex h-full min-h-0 flex-col">
       <ViewHeader
         title="Media spend"
         description={`Paid generation through the design and audio suites. The day is ${data.day} (${data.timezone}).`}
-      />
+      >
+        <Filter label="Period" value={since} onChange={setSince} items={PERIODS} />
+        <Filter
+          label="Project"
+          value={project}
+          onChange={setProject}
+          items={[{ value: ANY, label: "Any project" }, { value: "none", label: "No project" }, ...known.projects.map((p) => ({ value: p, label: projectName(p) }))]}
+        />
+        <Filter label="Tag" value={tag} onChange={setTag} items={[{ value: ANY, label: "Any tag" }, ...known.tags.map((t) => ({ value: t, label: t }))]} />
+      </ViewHeader>
       <ScrollArea className="min-h-0 flex-1">
         <div className="flex flex-col gap-5 p-3">
           {error && <Text tone="muted">{error}</Text>}
@@ -132,9 +261,41 @@ function SpendView({ win, desk, api }: ViewProps) {
           </section>
 
           <section className="flex flex-col gap-2">
-            <SectionLabel>By provider today</SectionLabel>
+            <SectionLabel>{["Period: " + periodLabel, ...narrowed].join(" · ")}</SectionLabel>
+            <KeyValueStrip
+              density="compact"
+              items={[
+                { id: "spend", label: "Spend", value: money(data.period_usd) },
+                { id: "calls", label: "Calls", value: String(data.period_calls) },
+              ]}
+            />
+          </section>
+
+          <section className="flex flex-col gap-2">
+            <SectionLabel>By project</SectionLabel>
+            {data.by_project.length === 0 ? (
+              <Text tone="muted">Nothing spent in this period.</Text>
+            ) : (
+              <Groups rows={data.by_project} label="Project" name={projectName} />
+            )}
+          </section>
+
+          <section className="flex flex-col gap-2">
+            <SectionLabel>By tag</SectionLabel>
+            {data.by_tag.length === 0 ? (
+              <Text tone="muted">No tagged calls in this period.</Text>
+            ) : (
+              <>
+                <Groups rows={data.by_tag} label="Tag" name={(k) => k} />
+                <MetaLine items={["A call with two tags counts under each."]} />
+              </>
+            )}
+          </section>
+
+          <section className="flex flex-col gap-2">
+            <SectionLabel>By provider</SectionLabel>
             {data.by_provider.length === 0 ? (
-              <Text tone="muted">Nothing spent today.</Text>
+              <Text tone="muted">Nothing spent in this period.</Text>
             ) : (
               <Table>
                 <TableHeader>
@@ -160,7 +321,7 @@ function SpendView({ win, desk, api }: ViewProps) {
           </section>
 
           <section className="flex flex-col gap-2">
-            <SectionLabel>Recent calls</SectionLabel>
+            <SectionLabel>{narrowed.length ? `Recent calls · ${narrowed.join(" · ")}` : "Recent calls"}</SectionLabel>
             {data.recent.length === 0 ? (
               <Empty>
                 <EmptyHeader>
@@ -177,6 +338,7 @@ function SpendView({ win, desk, api }: ViewProps) {
                     <TableHead>Status</TableHead>
                     <TableHead>Basis</TableHead>
                     <TableHead>Provider / model</TableHead>
+                    <TableHead>Project</TableHead>
                     <TableHead>Time</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -184,7 +346,7 @@ function SpendView({ win, desk, api }: ViewProps) {
                   {data.recent.map((c) => {
                     const st = STATUS[c.status] ?? { label: c.status, tone: "neutral" as BadgeTone }
                     return (
-                      <TableRow key={c.id} title={[c.summary, c.cost_note, c.error].filter(Boolean).join("\n")}>
+                      <TableRow key={c.id} title={[c.summary, c.cost_note, c.error, c.tags?.length ? `Tags: ${c.tags.join(", ")}` : ""].filter(Boolean).join("\n")}>
                         <TableCell>{c.tool}</TableCell>
                         <TableCell className="text-right">{money(rowCost(c))}</TableCell>
                         <TableCell>
@@ -202,6 +364,7 @@ function SpendView({ win, desk, api }: ViewProps) {
                           )}
                         </TableCell>
                         <TableCell>{[c.provider, c.model].filter(Boolean).join(" / ") || "unknown"}</TableCell>
+                        <TableCell>{c.project ? projectName(c.project) : ""}</TableCell>
                         <TableCell>{time(c.created_at)}</TableCell>
                       </TableRow>
                     )

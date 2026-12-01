@@ -71,6 +71,14 @@ manifest's prompt and its `params` (provider, model, size, transparent, style, q
 limits, the approval card and the ledger all apply. The suite records no parent for the new image. Images made any
 other way (edits, imports, conversions) say why they have no variation.
 
+## Projects
+
+The detail pane shows the projects an asset belongs to as cite chips (`studio.project:<slug>`), each marked
+**made** (a media call under that project made it) or **assigned**, and an **Add to project…** picker for the
+active projects it is not in. Both are the projects module's routes (`GET /api/m/projects/of_asset/{suite}/{id}`,
+`POST /api/m/projects/project/{slug}/assets`); the section is left out when the app has no projects module. The
+library has no project filter yet.
+
 ## Settings
 
 All of these are owner-only.

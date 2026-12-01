@@ -6,7 +6,11 @@
 //
 // Variations go through the media module (POST /api/m/media/run), never to a suite: the
 // media module's estimate, spend limits, approval card and ledger apply.
-import { Icon, type ModuleWeb, useEvent, type ViewProps } from "@hollis-labs/surface-page/sdk"
+//
+// The detail pane shows the projects an asset belongs to (made under them, or assigned) as
+// cite chips, and assigns it to another: the projects module's routes (of_asset, assets),
+// left out when the app has no projects module.
+import { CiteRef, Icon, type ModuleWeb, useEvent, type ViewProps } from "@hollis-labs/surface-page/sdk"
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Badge, type BadgeTone } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -183,6 +187,97 @@ async function postJSON<T>(path: string, body: unknown): Promise<T> {
 }
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
+/** GET another module's route (the projects module's). */
+async function getJSON<T>(path: string): Promise<T> {
+  const res = await fetch(path)
+  const data = (await res.json().catch(() => null)) as unknown
+  if (!res.ok) throw new Error((data as { error?: string } | null)?.error ?? `${res.status} ${res.statusText}`)
+  return data as T
+}
+
+/** A project an asset belongs to (the projects module's GET of_asset). */
+interface AssetProject {
+  slug: string
+  name: string
+  made: boolean
+  assigned: boolean
+}
+
+/** The asset's projects as chips, and "Add to project…". Nothing when the app has no projects module. */
+function AssetProjects({ d }: { d: Detail }) {
+  const [mine, setMine] = useState<AssetProject[] | null>(null)
+  const [all, setAll] = useState<{ slug: string; name: string }[]>([])
+  const [note, setNote] = useState("")
+  const [busy, setBusy] = useState(false)
+  const load = useCallback(() => {
+    getJSON<{ projects: AssetProject[] }>(`/api/m/projects/of_asset/${encodeURIComponent(d.suite)}/${encodeURIComponent(d.id)}`).then(
+      (r) => setMine(r.projects),
+      () => setMine(null),
+    )
+    getJSON<{ projects: { slug: string; name: string }[] }>("/api/m/projects/list?status=active").then(
+      (r) => setAll(r.projects),
+      () => setAll([]),
+    )
+  }, [d.suite, d.id])
+  useEffect(() => {
+    setNote("")
+    load()
+  }, [load])
+  useEvent("projects.changed", load)
+  if (mine === null) return null
+  const add = async (slug: string) => {
+    setBusy(true)
+    setNote("")
+    try {
+      await postJSON(`/api/m/projects/project/${encodeURIComponent(slug)}/assets`, { suite: d.suite, asset_id: d.id })
+      load()
+    } catch (e) {
+      setNote(message(e))
+    }
+    setBusy(false)
+  }
+  const free = all.filter((p) => !mine.some((m) => m.slug === p.slug))
+  return (
+    <section className="flex flex-col gap-1.5">
+      <SectionLabel>Projects</SectionLabel>
+      <div className="flex flex-wrap items-center gap-2">
+        {mine.length === 0 && (
+          <Text variant="meta" tone="muted">
+            In no project.
+          </Text>
+        )}
+        {mine.map((p) => (
+          <span key={p.slug} className="inline-flex items-center gap-1">
+            <CiteRef refId={{ kind: "studio.project", canonical: p.slug }} raw={`studio.project:${p.slug}`} label={p.name} />
+            <Text variant="meta" tone="muted">
+              {[p.made ? "made" : "", p.assigned ? "assigned" : ""].filter(Boolean).join(", ")}
+            </Text>
+          </span>
+        ))}
+      </div>
+      {free.length > 0 && (
+        <Select value="" onValueChange={(v) => v && void add(String(v))} items={free.map((p) => ({ value: p.slug, label: p.name }))} disabled={busy}>
+          <SelectTrigger size="sm" aria-label="Add to project" className="max-w-56">
+            <SelectValue placeholder="Add to project…" />
+          </SelectTrigger>
+          <SelectContent>
+            {free.map((p) => (
+              <SelectItem key={p.slug} value={p.slug}>
+                {p.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
+      {note && (
+        <Text variant="meta" tone="muted" role="status">
+          {note}
+        </Text>
+      )}
+    </section>
+  )
+}
 
 /** The width of an element, followed. */
 function useWidth(ref: React.RefObject<HTMLElement | null>): number {
@@ -502,6 +597,8 @@ function DetailPane({
               {vary.error && <Text tone="muted">Not made: {vary.error}</Text>}
             </section>
           )}
+
+          <AssetProjects d={d} />
 
           <section className="flex flex-col gap-1">
             <SectionLabel>Prompt</SectionLabel>
