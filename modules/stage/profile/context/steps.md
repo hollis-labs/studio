@@ -15,7 +15,7 @@ or a value out of range is an error, named by step and field. At most 60 steps.
 | `caption` | `text` (≤ 200), `ms` (500 to 10000) | A caption bar at the bottom for ms. It does not hold the steps: the next steps play under it; a new caption replaces it | — |
 | `point` | one of `text`, `label` | Draws a ring around the target for 1.2 s (the step takes 1.2 s) | 13 s |
 | `scroll` | `to` (`top` or `bottom`), or `text` | Scrolls the biggest scrolling area to its top or bottom, or the text into the middle | 13 s |
-| `api` | `method` (GET, POST, PUT), `path` (/api/...), `body?` (JSON) | Calls the disposable instance, to seed data. Refused: /api/m/media/run, any non-GET under /api/m/media/, any change to /api/settings, /api/m/stage, /api/m/terminal, /api/m/browser | 15 s |
+| `api` | `method` (GET, POST, PUT), `path` (/api/...), `body?` (JSON) | Calls the disposable instance, to seed data. Refused: /api/m/media/run, any non-GET under /api/m/media/, any change to /api/settings, /api/m/stage, /api/m/terminal, /api/m/browser, sign-in and accounts (/api/login, /api/logout, /api/identity/... and the other identity routes) | 15 s |
 
 ## Finding a target
 

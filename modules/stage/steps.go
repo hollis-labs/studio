@@ -395,8 +395,8 @@ func checkKey(k string) string {
 
 // checkAPI says what is wrong with an api step's method and path, or "". An api step seeds data
 // in the disposable instance, nothing else: it may not reach generation, change settings (the
-// dead suite endpoints are what keep a run from spending), or reach Stage, the terminal or the
-// browser inside the instance.
+// dead suite endpoints are what keep a run from spending), reach Stage, the terminal or the
+// browser inside the instance, or sign-in and accounts.
 func checkAPI(method, p string) string {
 	switch method {
 	case "GET", "POST", "PUT":
@@ -426,8 +426,23 @@ func checkAPI(method, p string) string {
 		return "refused: no Stage runs inside a disposable instance"
 	case strings.HasPrefix(low, "/api/m/terminal/"), strings.HasPrefix(low, "/api/m/browser/"):
 		return "refused: the terminal and the browser reach outside the disposable instance"
+	case isIdentityPath(low):
+		return "refused: sign-in and accounts are not part of a demo (Stage signs the disposable instance in itself)"
 	}
 	return ""
+}
+
+// identityPaths are the sign-in routes (Surface's app/auth.go): an api step may not reach them
+// (a sign-out would put the sign-in in the recording).
+var identityPaths = []string{"/api/setup", "/api/login", "/api/logout", "/api/password", "/api/token", "/api/pair", "/api/recover", "/api/passkey", "/api/invite", "/api/identity"}
+
+func isIdentityPath(low string) bool {
+	for _, p := range identityPaths {
+		if low == p || strings.HasPrefix(low, p+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 // estimateMS is roughly how long the steps take to play, for the director to aim at 20 to 60

@@ -2,13 +2,20 @@
 // End-to-end smoke test of the built app (bin/studio) in headless Chrome, over CDP, with no
 // Playwright: the approach of Surface's scripts/desk-float.mjs and workbench-responsive.mjs.
 //
-// Every view in the menu (the core's and every module's, read from GET /api/app, so a new module
-// is covered without editing this file) is opened the way the desk opens one (POST
+// Studio runs with sign-in (auth: identity). After /healthz the script bootstraps it as an
+// operator would (Substrate's docs/identity.md, offline bootstrap): the owner with `bin/studio
+// identity setup` (a random password on stdin), an API key for its own calls with `bin/studio
+// identity key create --scope studio.read --scope studio.use --out <temp>/auth/key` (the bearer
+// of every /api call below), and a session from POST /api/login, set in Chrome over CDP. Signed
+// out, it checks that /healthz answers 200, GET /api/version 401, and that the page draws its
+// sign-in at 1280 and 390 with no console errors but the allowed ones.
+//
+// Then, signed in, every view in the menu (the core's and every module's, read from GET /api/app,
+// so a new module is covered without editing this file) is opened the way the desk opens one (POST
 // /api/desk/actions {type: "open"}) and drawn at 1280x800 and 390x844. A view fails on an uncaught
-// page error or a console error (except Surface's loopback identity probe, a 404 on
-// /api/identity/profile), on a window that did not draw, and at 390 on a document that scrolls
-// sideways. Then Studio's own checks: one specimen page, the Create estimate line, /api/version,
-// Stage's examples and step checks.
+// page error or a console error (except the allowed failed requests, ALLOWED_FAILS), on a window
+// that did not draw, and at 390 on a document that scrolls sideways. Then Studio's own checks: one
+// specimen page, the Create estimate line, /api/version, Stage's examples and step checks.
 //
 // Safe anywhere: the app runs with a throwaway HOME, STUDIO_DATA_DIR and XDG dirs, on a free
 // port, with the inherited STUDIO_*/SURFACE_*/XDG_* variables dropped, so the installed
@@ -16,12 +23,14 @@
 // (nothing listens), so nothing can be generated or spent. The one exception: for the Create
 // check, create.design_url (free reads only: create refuses any other tool) points at a fake
 // design suite in this process, which answers design_providers and fails the run on any other
-// tool. media.* stays dead throughout, so no generation can reach anything.
+// tool. media.* stays dead throughout, so no generation can reach anything. The password and
+// the key live only in memory and in the temp dir, which is deleted at the end; neither is printed.
 //
 // Run after `make build`: `make e2e`, `npm run test:e2e` or `node scripts/e2e-smoke.mjs`.
 // --out <dir> keeps screenshots (on failure) there; otherwise a temp dir, printed on failure.
 // STUDIO_BIN picks another binary, CHROME another browser.
 import { spawn, spawnSync } from "node:child_process"
+import { randomBytes } from "node:crypto"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { createServer } from "node:http"
 import { createServer as createNetServer } from "node:net"
@@ -39,10 +48,14 @@ const SUITE_URLS = ["media.design_url", "media.audio_url", "create.design_url", 
 // Browser's home page (the internet).
 const OTHER_SETTINGS = { "chat.url": DEAD, "chat.key_file": "", "browser.home": "" }
 // The only failed requests allowed in the console: Surface's probes, which the page handles.
-const ALLOWED_404 = new Set([
-  "/api/identity/profile", // the loopback identity probe
-  "/api/agent/seats", // the app's own agent seats; 404 in an app with no agent configured (as here)
-])
+const ALLOWED_FAILS = [
+  { path: "/api/identity/profile", status: 401 }, // the signed-out page's "who is here" probe: it then draws the sign-in
+  { path: "/api/identity/profile", status: 404 }, // the same probe in an app without sign-in
+  { path: "/api/agent/seats", status: 404 }, // the app's own agent seats; 404 in an app with no agent configured (as here)
+]
+// The disposable owner (a fixed throwaway name; the password is random per run) and the key's scopes.
+const OWNER = "e2e"
+const KEY_SCOPES = ["studio.read", "studio.use"]
 const SPECIMEN = "controls/button-outline"
 // Known defects outside this repository: reported as "known", not failed. Each names the exact
 // console errors it covers; anything else on the view still fails. Remove an entry with its fix.
@@ -114,7 +127,7 @@ async function main() {
   const data = join(temp, "data")
   mkdirSync(home)
   mkdirSync(data)
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(STUDIO_|SURFACE_|WARDENTOKEN|TETHERLINK_|XDG_)/.test(k)))
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(STUDIO_|SURFACE_|WARDENTOKEN|TETHERLINK_|XDG_|HOME$)/.test(k)))
   Object.assign(env, {
     HOME: home,
     STUDIO_DATA_DIR: data,
@@ -150,10 +163,20 @@ async function main() {
     }),
   ])
 
+  // Signed out: /healthz answers, the API does not.
+  {
+    const h = await fetch(`${base}/healthz`)
+    record("GET /healthz (signed out)", "", h.status === 200 ? [] : [`answered ${h.status}, want 200`], `${h.status}`)
+    const v = await fetch(`${base}/api/version`)
+    record("GET /api/version without a credential", "", v.status === 401 ? [] : [`answered ${v.status}, want 401`], `${v.status}`)
+  }
+
+  // Sign-in, bootstrapped as an operator would (see the header).
+  const { key, session } = await signIn(base, env)
   const api = async (path, method = "GET", body) => {
     const r = await fetch(base + path, {
       method,
-      headers: { "Content-Type": "application/json", Origin: base },
+      headers: { "Content-Type": "application/json", Origin: base, Authorization: `Bearer ${key}` },
       body: body === undefined ? undefined : JSON.stringify(body),
     })
     if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${(await r.text()).slice(0, 300)}`)
@@ -217,7 +240,7 @@ async function main() {
       `--user-data-dir=${join(temp, "chrome")}`,
       "about:blank",
     ],
-    { stdio: "ignore", detached: true },
+    { stdio: "ignore", detached: true, env },
   )
   let errors = []
   const cdpBase = `http://127.0.0.1:${cdp}`
@@ -237,7 +260,7 @@ async function main() {
       } else if (method === "Log.entryAdded" && p.entry.level === "error") {
         const e = p.entry
         const url = e.url ? new URL(e.url, base) : null
-        if (url && ALLOWED_404.has(url.pathname) && / 404 /.test(e.text)) return
+        if (url && ALLOWED_FAILS.some((a) => a.path === url.pathname && e.text.includes(` ${a.status} `))) return
         errors.push(`console: ${e.text.slice(0, 300)}${e.url ? ` (${e.url})` : ""}`)
       }
     },
@@ -253,7 +276,9 @@ async function main() {
     }
   }
   const viewport = ({ width, height }) => page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false })
-  // Each page gets a new tab, so nothing a view left running (or its errors) carries over.
+  // Each page gets a new tab, so nothing a view left running (or its errors) carries over. Signed
+  // in (signedIn), the session cookie is set before the page loads, so the page never shows its sign-in.
+  let signedIn = false
   const go = async (url, size) => {
     if (page) {
       page.close()
@@ -263,6 +288,10 @@ async function main() {
     pageId = t.id
     page = await openPage(t.webSocketDebuggerUrl, handlers)
     for (const d of ["Page.enable", "Runtime.enable", "Log.enable"]) await page.send(d)
+    if (signedIn) {
+      const set = await page.send("Network.setCookie", { name: session.name, value: session.value, url: `${base}/`, path: "/", httpOnly: true, sameSite: "Strict" })
+      if (set && set.success === false) throw new Error("Chrome did not take the session cookie")
+    } else await page.send("Network.clearBrowserCookies")
     await viewport(size)
     errors = []
     await page.send("Page.navigate", { url })
@@ -272,6 +301,30 @@ async function main() {
     const r = await page.send("Page.captureScreenshot", { format: "png" })
     writeFileSync(join(out, `${name.replace(/[^\w.-]+/g, "_")}.png`), Buffer.from(r.data, "base64"))
   }
+
+  // Signed out, the page draws its sign-in (and no desk) at both sizes.
+  for (const size of WIDTHS) {
+    await go(base, size)
+    const drew = await until(`(() => {
+      if (document.querySelector("[data-layout]")) return "desk"
+      const h = [...document.querySelectorAll("h1")].map((e) => e.textContent.trim())
+      const pw = document.querySelector("form input[type=password]")
+      const user = document.querySelector("form input:not([type=password])")
+      const button = [...document.querySelectorAll("form button")].some((b) => /sign in/i.test(b.textContent))
+      return h.includes("Sign in") && pw && user && button ? "signin" : false
+    })()`)
+    await sleep(800) // late errors
+    const why = []
+    if (drew !== "signin") why.push(drew === "desk" ? "the desk drew without a sign-in" : "no sign-in form (a \"Sign in\" heading, a username, a password and a Sign in button)")
+    if (size.width <= 390) {
+      const sw = await ev("Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - innerWidth").catch(() => 0)
+      if (sw > 1) why.push(`the page scrolls sideways (${sw}px)`)
+    }
+    why.push(...new Set(errors))
+    const passed = record("sign-in page (signed out)", size.width, why)
+    if (!passed || outArg >= 0) await shot(`signin-${size.width}`)
+  }
+  signedIn = true
 
   // Every menu view, at both sizes.
   for (const size of WIDTHS) {
@@ -384,6 +437,43 @@ async function main() {
     if (bad.ok || !JSON.stringify(bad.errors).includes("refused")) why.push(`a step reaching /api/m/media/run was not refused: ${JSON.stringify(bad).slice(0, 300)}`)
     record("stage examples and step checks", "", why, `${titles.length} examples`)
   }
+}
+
+// ---- sign-in ----
+
+/**
+ * The owner (`bin/studio identity setup`, the password on stdin), the script's API key
+ * (`identity key create --out`) and a session from POST /api/login. Same env and data dir as the
+ * app. The commands time out rather than hang (a binary without sign-in has no such command).
+ * Nothing printed holds the password or the key.
+ */
+async function signIn(base, env) {
+  const password = randomBytes(24).toString("base64url")
+  const dir = join(temp, "auth")
+  mkdirSync(dir, { mode: 0o700 })
+  const cli = (args, input) => {
+    const r = spawnSync(bin, args, { cwd: temp, env, input, encoding: "utf8", timeout: 30000, killSignal: "SIGKILL" })
+    const said = `${r.stdout ?? ""}${r.stderr ?? ""}`.trim().slice(0, 400)
+    if (r.error?.code === "ETIMEDOUT") throw new Error(`bin/studio ${args.slice(0, 2).join(" ")} did not finish in 30 s (a binary without sign-in does not have it): ${said}`)
+    if (r.status !== 0) throw new Error(`bin/studio ${args.slice(0, 2).join(" ")} failed (${r.status ?? r.signal ?? r.error}): ${said}`)
+  }
+  const setup = await (await fetch(`${base}/api/setup`)).json().catch(() => null)
+  if (setup?.setup_required !== true) throw new Error(`GET /api/setup answered ${JSON.stringify(setup)}: bin/studio has no sign-in to set up (built before auth: identity?)`)
+  cli(["identity", "setup", "--username", OWNER, "--display-name", "E2E owner"], `${password}\n`)
+  const keyFile = join(dir, "key")
+  cli(["identity", "key", "create", "--name", "e2e-smoke", ...KEY_SCOPES.flatMap((s) => ["--scope", s]), "--out", keyFile])
+  const key = readFileSync(keyFile, "utf8").trim()
+  if (!key) throw new Error("the key file is empty")
+  const r = await fetch(`${base}/api/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: base, "X-Requested-With": "XMLHttpRequest" },
+    body: JSON.stringify({ username: OWNER, password }),
+  })
+  if (!r.ok) throw new Error(`POST /api/login answered ${r.status}`)
+  const cookie = r.headers.getSetCookie().map((c) => c.split(";")[0]).find((c) => /^[^=]+_session=./.test(c))
+  if (!cookie) throw new Error("POST /api/login set no session cookie")
+  const at = cookie.indexOf("=")
+  return { key, session: { name: cookie.slice(0, at), value: cookie.slice(at + 1) } }
 }
 
 // ---- reporting ----

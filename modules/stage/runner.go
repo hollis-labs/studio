@@ -228,7 +228,11 @@ func (m *mod) record(ctx context.Context, run Run, tmp string) (out outcome) {
 		return fail(err)
 	}
 	defer inst.Stop()
-	api := apiClient{base: inst.Base(), http: &http.Client{Timeout: apiTimeout}}
+	cred := inst.Credential()
+	if cred.Key == "" || cred.Session == nil {
+		return fail(errors.New("the disposable Studio gave no credentials (a key and a session): not recording"))
+	}
+	api := apiClient{base: inst.Base(), key: cred.Key, http: &http.Client{Timeout: apiTimeout}}
 	realHome := ""
 	if !m.noRealHome {
 		realHome, _ = os.UserHomeDir()
@@ -298,6 +302,9 @@ func (m *mod) record(ctx context.Context, run Run, tmp string) (out outcome) {
 		params any
 	}{
 		{"Page.enable", nil},
+		// Signed in before the page loads: the owner's session cookie, so the page draws the
+		// desk and never its sign-in.
+		{"Network.setCookie", sessionCookie(inst.Base(), cred.Session)},
 		{"Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": pageJS}},
 		{"Emulation.setDeviceMetricsOverride", map[string]any{"width": width, "height": height, "deviceScaleFactor": 1, "mobile": false}},
 		{"Page.navigate", map[string]any{"url": inst.Base() + "/"}},
@@ -393,18 +400,44 @@ func (m *mod) record(ctx context.Context, run Run, tmp string) (out outcome) {
 	return out
 }
 
-// waitForDesk waits for the page to load and the desk to draw.
+// sessionCookie is Network.setCookie's parameters for the instance's session cookie, as
+// /api/login set it (HttpOnly, SameSite=Strict, the instance's origin).
+func sessionCookie(base string, c *http.Cookie) map[string]any {
+	p := map[string]any{"name": c.Name, "value": c.Value, "url": base + "/", "path": "/", "httpOnly": true, "sameSite": "Strict"}
+	if c.Secure {
+		p["secure"] = true
+	}
+	return p
+}
+
+// deskState is "desk" once the desk has drawn (Surface's desk root carries data-layout),
+// "signin" while the page shows its sign-in (or another sign-in screen), "" while it loads.
+const deskState = `(() => {
+	if (document.readyState !== "complete" || !window.__stage || !document.body) return ""
+	if (document.querySelector("[data-layout]")) return "desk"
+	if (document.querySelector("form input[type=password], form input[autocomplete=current-password]")) return "signin"
+	return ""
+})()`
+
+// waitForDesk waits for the page to load and the desk to draw. A page that shows its sign-in
+// fails the run: the browser is not signed in, and the sign-in is never recorded.
 func waitForDesk(ctx context.Context, c *cdp) error {
 	end := time.Now().Add(30 * time.Second)
+	signin := 0
 	for {
-		var ok bool
-		err := c.eval(ctx, `document.readyState === "complete" && !!window.__stage && !!document.body && document.body.innerText.trim().length > 0`, &ok)
-		if err == nil && ok {
+		var state string
+		err := c.eval(ctx, deskState, &state)
+		if err == nil && state == "desk" {
 			_ = c.eval(ctx, "__stage.overlay(), true", nil)
 			return sleep(ctx, 800*time.Millisecond)
 		}
+		if err == nil && state == "signin" {
+			if signin++; signin > 10 { // not a moment's flash while the session is read
+				return errors.New("the disposable Studio's page shows its sign-in: the browser is not signed in, not recording")
+			}
+		}
 		if time.Now().After(end) {
-			return errors.New("the disposable Studio's page did not load in 30 s")
+			return errors.New("the disposable Studio's page did not draw its desk in 30 s")
 		}
 		if err := sleep(ctx, 150*time.Millisecond); err != nil {
 			return err

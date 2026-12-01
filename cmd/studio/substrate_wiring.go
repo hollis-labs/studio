@@ -3,18 +3,20 @@
 package main
 
 import (
+	_ "github.com/hollis-labs/substrate/modules/auth"
 	_ "github.com/hollis-labs/substrate/modules/cli"
 	_ "github.com/hollis-labs/substrate/modules/config"
 	_ "github.com/hollis-labs/substrate/modules/database"
 	_ "github.com/hollis-labs/substrate/modules/health"
 	_ "github.com/hollis-labs/substrate/modules/httphost"
+	_ "github.com/hollis-labs/substrate/modules/identity"
 	_ "github.com/hollis-labs/substrate/modules/logging"
 )
 
 const (
 	substrateApp        = "studio"
-	substrateConfigJSON = "{\"database\":{\"sqlite\":{\"path\":\"surface.db\"}},\"httphost\":{\"addr\":\"127.0.0.1:8191\"},\"logging\":{\"format\":\"text\",\"level\":\"info\"}}"
+	substrateConfigJSON = "{\"auth\":{\"mode\":\"enforce\"},\"database\":{\"sqlite\":{\"path\":\"surface.db\"}},\"httphost\":{\"addr\":\"127.0.0.1:8191\"},\"identity\":{\"key_file\":\"identity-signing.key\",\"setup\":\"offline\"},\"logging\":{\"format\":\"text\",\"level\":\"info\"}}"
 )
 
 // substrateModules is the start order.
-var substrateModules = []string{"config", "logging", "health", "database", "cli", "httphost"}
+var substrateModules = []string{"config", "logging", "health", "database", "cli", "auth", "httphost", "identity"}

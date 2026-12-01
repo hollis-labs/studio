@@ -27,7 +27,7 @@ import (
 const (
 	surfaceApp   = "studio"
 	surfaceTitle = "Studio"
-	surfaceAuth  = ""
+	surfaceAuth  = "identity"
 )
 
 // surfaceModules is the start order.
