@@ -46,8 +46,9 @@ Targets are found by visible text (exact, then ignoring case, then containing it
 button or field when there is one), by accessible label (`aria-label`, `placeholder`, `title`, `alt`, a `<label>`),
 or by CSS selector as a last resort; polled for up to 10 s, scrolled into view, and refused when something covers
 them. Each step has a timeout. `terminal` and `browser` cannot be opened. An api step may not reach
-`/api/m/media/run`, write under `/api/m/media/`, change `/api/settings`, or reach `/api/m/stage`, `/api/m/terminal`
-or `/api/m/browser`. The overlay (captions, the pointer, rings) is an element injected into the recorded page for
+`/api/m/media/run`, write under `/api/m/media/`, change `/api/settings`, reach `/api/m/stage`, `/api/m/terminal`
+or `/api/m/browser`, or reach sign-in and accounts (`/api/login`, `/api/logout`, `/api/identity/…` and the other
+identity routes: a sign-out would put the sign-in in the recording). The overlay (captions, the pointer, rings) is an element injected into the recorded page for
 the recording; it takes no pointer events and is not part of Studio's interface (`page.js`).
 
 ## How a run plays
@@ -59,24 +60,34 @@ One run at a time; the others queue. A run:
    `HOME=<root>/home`, `STUDIO_DATA_DIR=<root>/data`, `XDG_*` under that home, its own free `STUDIO_ADDR`, and the
    inherited `STUDIO_*`, `SURFACE_*`, `WARDENTOKEN*`, `TETHERLINK_*` and `XDG_*` variables dropped, so the installed
    agent config (`~/.config/studio`) is never read; `STUDIO_STAGE_DISPOSABLE=1` makes its own Stage refuse to record;
-3. waits for `/healthz` (60 s), then, before any step, sets `media.design_url` and `media.audio_url` to
+3. waits for `/healthz` (60 s) and signs in (Studio runs with `auth: identity`), as Substrate's offline bootstrap does
+   and with the instance's own env and data dir: `GET /api/setup` must say setup is open (a binary from before
+   sign-in has no such route and fails here, clearly); the owner `stage` from `<exe> identity setup` with a random
+   password on stdin (kept in memory only); an API key from `<exe> identity key create --scope studio.read --scope
+   studio.use --out <root>/auth/key`; a session from `POST /api/login`. Each command runs in its own process group
+   and is stopped after 30 s, so a binary that does not know it never hangs a run. The key is the bearer of every
+   call the runner makes (the settings, the desk, api steps), so a scenario's api steps hold Studio's everyday scopes,
+   not the owner's admin; neither the password nor the key is logged, and both go with the root;
+4. before any step, sets `media.design_url` and `media.audio_url` to
    `http://127.0.0.1:1/…` (a closed port: nothing can be generated or spent), `chat.url` to a stand-in seat host in
    this process with no seats and `chat.key_file` to empty (its default is a real token's path outside HOME), and
    `browser.home` to empty, as the owner's page would (`Origin` set); reads them back and stops if media's are not the
    dead ones. Assets and Create keep their defaults: their free reads of the real suites make a demo show real
    content (`assets.*_home` point at the real suite homes when they exist);
-4. starts Chrome (`chrome_path`; `--headless=new --no-sandbox --disable-gpu --disable-dev-shm-usage`, a throwaway
+5. starts Chrome (`chrome_path`; `--headless=new --no-sandbox --disable-gpu --disable-dev-shm-usage`, a throwaway
    `--user-data-dir` and HOME under the root, `--remote-debugging-port=0`, the port read from `DevToolsActivePort`)
    in its own process group;
-5. clears the instance's desk, loads it, starts `Page.startScreencast` (JPEG, quality 80, the viewport's size, every
+6. clears the instance's desk, sets the session cookie in Chrome (`Network.setCookie`, before the page loads), loads
+   the page and waits for the desk (Surface's `[data-layout]` root); a page that shows its sign-in fails the run before
+   anything is recorded. Then it starts `Page.startScreencast` (JPEG, quality 80, the viewport's size, every
    frame, each acked at once) and plays the steps; a failed step ends the run and keeps the recording so far;
-6. holds the last frame (and any caption still showing) for a second, finishes the MP4, writes the poster and
+7. holds the last frame (and any caption still showing) for a second, finishes the MP4, writes the poster and
    `steps.json`;
-7. stops Chrome's group and the instance's group (SIGTERM, then SIGKILL after a grace, then SIGKILL again for any
+8. stops Chrome's group and the instance's group (SIGTERM, then SIGKILL after a grace, then SIGKILL again for any
    helper that outlived the leader), and deletes the throwaway root (only a directory directly inside the temp root
    whose name starts `studio-stage-`); the processes also carry a parent-death signal, so a crash of Studio takes them
    with it, and the next start fails the run that was playing and deletes its root;
-8. records the row (`done`, `failed` or `cancelled`, the error, the length) and publishes `stage.changed`.
+9. records the row (`done`, `failed` or `cancelled`, the error, the length) and publishes `stage.changed`.
 
 A run is cut at 5 minutes. **Cancel** (`POST /run/{id}/cancel`) cancels a queued run at once, or ends the playing one
 and keeps its recording.

@@ -3,6 +3,8 @@ package stage
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,10 +19,24 @@ import (
 	"time"
 )
 
-// instanceHandle is a disposable Studio a run records: its base URL, and how to stop it.
+// instanceHandle is a disposable Studio a run records: its base URL, its credentials, and how
+// to stop it.
 type instanceHandle interface {
 	Base() string
+	Credential() credential
 	Stop()
+}
+
+// credential is how the runner is signed in to a disposable instance (Studio runs with
+// auth: identity, so every /api call needs one). Both live only in memory and in the run's
+// throwaway root, which is deleted with the run, and neither is ever logged.
+type credential struct {
+	// Key is an API key with studio.read and studio.use only: the bearer of the runner's own
+	// calls (settings, the desk, api steps). Not the owner's "*".
+	Key string
+	// Session is the owner's session cookie, from /api/login: set in the browser before the
+	// page loads, so the recording starts on the desk and never shows the sign-in.
+	Session *http.Cookie
 }
 
 // browserHandle is the headless browser a run records with.
@@ -78,12 +94,15 @@ type instance struct {
 	base string
 	p    *proc
 	log  *tail
+	cred credential
 }
 
-func (in *instance) Base() string { return in.base }
-func (in *instance) Stop()        { in.p.stop(5 * time.Second) }
+func (in *instance) Base() string           { return in.base }
+func (in *instance) Credential() credential { return in.cred }
+func (in *instance) Stop()                  { in.p.stop(5 * time.Second) }
 
-// startInstance starts exe as a disposable Studio under root and waits for /healthz.
+// startInstance starts exe as a disposable Studio under root, waits for /healthz, and signs in
+// (signIn): its owner, a key for the runner's calls and a session for the browser.
 func startInstance(ctx context.Context, exe, root string, timeout time.Duration) (*instance, error) {
 	home, data := filepath.Join(root, "home"), filepath.Join(root, "data")
 	for _, d := range []string{home, data} {
@@ -98,7 +117,8 @@ func startInstance(ctx context.Context, exe, root string, timeout time.Duration)
 	addr := "127.0.0.1:" + strconv.Itoa(port)
 	cmd := exec.Command(exe) //nolint:gosec // this binary (os.Executable)
 	cmd.Dir = root
-	cmd.Env = isolatedEnv(os.Environ(), home, "STUDIO_DATA_DIR="+data, "STUDIO_ADDR="+addr, disposableEnv+"=1")
+	env := isolatedEnv(os.Environ(), home, "STUDIO_DATA_DIR="+data, "STUDIO_ADDR="+addr, disposableEnv+"=1")
+	cmd.Env = env
 	log := newTail(8000)
 	cmd.Stdout, cmd.Stderr = log, log
 	p, err := startProc("studio", cmd)
@@ -110,7 +130,140 @@ func startInstance(ctx context.Context, exe, root string, timeout time.Duration)
 		in.Stop()
 		return nil, err
 	}
+	cred, err := signIn(ctx, exe, in.base, env, root, cliTimeout)
+	if err != nil {
+		in.Stop()
+		return nil, err
+	}
+	in.cred = cred
 	return in, nil
+}
+
+// The disposable instance's owner: a fixed throwaway name (the password is random per run).
+const (
+	stageUser    = "stage"
+	stageDisplay = "Stage"
+	// The runner's key: Studio's two everyday scopes, and nothing of the owner's admin.
+	stageKeyName = "stage-runner"
+	cliTimeout   = 30 * time.Second
+)
+
+var stageKeyScopes = []string{"studio.read", "studio.use"}
+
+// signIn bootstraps sign-in on a fresh disposable instance, as docs/identity.md's offline
+// bootstrap does: the owner with `<exe> identity setup` (a random password on stdin), an API
+// key with `<exe> identity key create --out <root>/auth/key`, then a session from /api/login
+// for the browser. The commands run with the instance's own isolated env and data dir, beside
+// the running instance. A binary without sign-in (no /api/setup) fails here, clearly.
+func signIn(ctx context.Context, exe, base string, env []string, root string, timeout time.Duration) (credential, error) {
+	client := &http.Client{Timeout: 10 * time.Second}
+	var setup struct {
+		Required *bool `json:"setup_required"`
+	}
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, base+"/api/setup", nil)
+	res, err := client.Do(req)
+	if err != nil {
+		return credential{}, fmt.Errorf("ask the disposable Studio about sign-in: %w", err)
+	}
+	b, _ := io.ReadAll(io.LimitReader(res.Body, 64<<10))
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusOK || json.Unmarshal(b, &setup) != nil || setup.Required == nil {
+		return credential{}, fmt.Errorf("the disposable Studio has no sign-in (GET /api/setup answered %d): this binary predates auth: identity, and Stage needs one with it", res.StatusCode)
+	}
+	if !*setup.Required {
+		return credential{}, errors.New("the disposable Studio already has an owner: its data dir is not new")
+	}
+
+	dir := filepath.Join(root, "auth")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return credential{}, err
+	}
+	raw := make([]byte, 24)
+	if _, err := rand.Read(raw); err != nil {
+		return credential{}, err
+	}
+	password := base64.RawURLEncoding.EncodeToString(raw) // 32 characters; only in memory and on the CLI's stdin
+	if err := runCLI(ctx, exe, root, env, password+"\n", timeout, "identity", "setup", "--username", stageUser, "--display-name", stageDisplay); err != nil {
+		return credential{}, err
+	}
+	keyFile := filepath.Join(dir, "key")
+	args := []string{"identity", "key", "create", "--name", stageKeyName, "--out", keyFile}
+	for _, s := range stageKeyScopes {
+		args = append(args, "--scope", s)
+	}
+	if err := runCLI(ctx, exe, root, env, "", timeout, args...); err != nil {
+		return credential{}, err
+	}
+	kb, err := os.ReadFile(keyFile) //nolint:gosec // in the run's own throwaway root
+	if err != nil {
+		return credential{}, fmt.Errorf("read the disposable Studio's key: %w", err)
+	}
+	cred := credential{Key: strings.TrimSpace(string(kb))}
+	if cred.Key == "" {
+		return credential{}, errors.New("the disposable Studio's key file is empty")
+	}
+
+	body, _ := json.Marshal(map[string]string{"username": stageUser, "password": password})
+	req, _ = http.NewRequestWithContext(ctx, http.MethodPost, base+"/api/login", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", base)
+	req.Header.Set("X-Requested-With", "XMLHttpRequest")
+	res, err = client.Do(req)
+	if err != nil {
+		return credential{}, fmt.Errorf("sign in to the disposable Studio: %w", err)
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 64<<10))
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return credential{}, fmt.Errorf("sign in to the disposable Studio: POST /api/login answered %d", res.StatusCode)
+	}
+	for _, c := range res.Cookies() {
+		if c.Value != "" && strings.HasSuffix(c.Name, "_session") {
+			cred.Session = c
+		}
+	}
+	if cred.Session == nil {
+		return credential{}, errors.New("sign in to the disposable Studio: /api/login set no session cookie")
+	}
+	return cred, nil
+}
+
+// runCLI runs `<exe> args…` with the instance's env, in a process group of its own, with stdin
+// given, and waits at most timeout: a binary that does not know the command (and serves instead,
+// or waits on a prompt) is stopped and reported, never waited on. Its output (which never holds
+// the password or the key: docs/identity.md) is in the error.
+func runCLI(ctx context.Context, exe, root string, env []string, stdin string, timeout time.Duration, args ...string) error {
+	name := "studio"
+	for _, a := range args {
+		if strings.HasPrefix(a, "-") {
+			break
+		}
+		name += " " + a
+	}
+	cmd := exec.Command(exe, args...) //nolint:gosec // this binary (os.Executable), fixed arguments
+	cmd.Dir = root
+	cmd.Env = env
+	cmd.Stdin = strings.NewReader(stdin)
+	log := newTail(2000)
+	cmd.Stdout, cmd.Stderr = log, log
+	p, err := startProc("studio-cli", cmd)
+	if err != nil {
+		return fmt.Errorf("%s: %w", name, err)
+	}
+	select {
+	case <-p.done:
+	case <-time.After(timeout):
+		p.stop(2 * time.Second)
+		return fmt.Errorf("%s did not finish in %s (a binary without sign-in does not have it): %s", name, timeout, clip(log.String(), 400))
+	case <-ctx.Done():
+		p.stop(2 * time.Second)
+		return context.Cause(ctx)
+	}
+	p.stop(0) // anything it left in its group
+	if p.err != nil {
+		return fmt.Errorf("%s failed (%v): %s", name, p.err, clip(log.String(), 400))
+	}
+	return nil
 }
 
 func waitHealthy(ctx context.Context, in *instance, timeout time.Duration) error {
@@ -170,9 +323,11 @@ func instanceSettings(seatHost string, realHome string) (must, may map[string]an
 }
 
 // apiClient talks to the disposable instance as its owner's page does (Origin set to the
-// instance), so its owner-only settings and the desk take the calls.
+// instance), so its owner-only settings and the desk take the calls, with the runner's API key
+// as the bearer.
 type apiClient struct {
 	base string
+	key  string
 	http *http.Client
 }
 
@@ -186,6 +341,9 @@ func (a apiClient) do(ctx context.Context, method, path string, body []byte) (in
 		return 0, nil, err
 	}
 	req.Header.Set("Origin", a.base)
+	if a.key != "" {
+		req.Header.Set("Authorization", "Bearer "+a.key)
+	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

@@ -3,6 +3,8 @@
 Studio is where images, sound, voice and music get made, kept and reviewed, with an agent beside you that
 knows which window is in front. Open anything from the menu or the command palette (Ctrl+K / Win+K).
 
+Sign in with your username and password (or a passkey, once added); the account menu in the bar has **Change password**, **Passkeys**, **API keys** for your scripts and **Sign out**.
+
 ## The windows
 
 | Window | What it is for |

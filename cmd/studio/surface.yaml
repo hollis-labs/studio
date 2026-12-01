@@ -4,6 +4,10 @@
 app: studio
 title: Studio
 addr: 127.0.0.1:8191
+# Sign-in (Surface docs/sign-in.md, Substrate's identity module): the owner sets up an account with a
+# one-time link from `studio identity setup-link --url <public url>`; scripts and agents use API keys
+# (`studio identity key create`) with the narrowest scope (studio.read, studio.use).
+auth: identity
 modules:
   - chat
   - files

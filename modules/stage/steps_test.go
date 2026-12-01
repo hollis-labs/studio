@@ -158,6 +158,13 @@ func TestRefusedAPIPaths(t *testing.T) {
 		{"GET", "/api/m/projects/%2e%2e/x", "a clean path"},
 		{"GET", "/api/m//media/run", "a clean path"},
 		{"GET", "/api/x#frag", "a path on the disposable instance"},
+		{"POST", "/api/logout", "sign-in and accounts"},
+		{"POST", "/api/login", "sign-in and accounts"},
+		{"POST", "/api/identity/keys", "sign-in and accounts"},
+		{"GET", "/api/identity/profile", "sign-in and accounts"},
+		{"PUT", "/api/password", "sign-in and accounts"},
+		{"POST", "/api/token", "sign-in and accounts"},
+		{"POST", "/api/Setup", "sign-in and accounts"},
 	} {
 		why := checkAPI(c.method, c.path)
 		if !strings.Contains(why, c.why) {
@@ -166,7 +173,7 @@ func TestRefusedAPIPaths(t *testing.T) {
 	}
 	for _, ok := range []struct{ method, path string }{
 		{"GET", "/api/m/media/spend"}, {"GET", "/api/settings"}, {"POST", "/api/m/projects/projects"},
-		{"POST", "/api/desk/actions"}, {"PUT", "/api/m/notes/file?path=a.md"},
+		{"POST", "/api/desk/actions"}, {"PUT", "/api/m/notes/file?path=a.md"}, {"GET", "/api/identityx"}, {"POST", "/api/m/notes/login"},
 	} {
 		if why := checkAPI(ok.method, ok.path); why != "" {
 			t.Errorf("%s %s refused: %s", ok.method, ok.path, why)

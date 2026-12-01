@@ -31,6 +31,9 @@ targets:
       - {kind: sqlite_backup, db: ~/.local/share/studio/modules/stage/stage.db, dest: "{backup_dir}/studio-{version}/modules-stage-stage.db"}
       - {kind: sqlite_backup, db: ~/.local/share/studio/modules/trackers/trackers.db, dest: "{backup_dir}/studio-{version}/modules-trackers-trackers.db"}
       - {kind: sqlite_backup, db: ~/.local/share/studio/modules/workflows/workflows.db, dest: "{backup_dir}/studio-{version}/modules-workflows-workflows.db"}
+      # Sign-in (auth: identity): the identity signing key and the CLI's operator key.
+      - {kind: file_backup, path: ~/.local/share/studio/identity-signing.key, dest: "{backup_dir}/studio-{version}/identity-signing.key"}
+      - {kind: file_backup, path: ~/.local/share/studio/operator.key, dest: "{backup_dir}/studio-{version}/operator.key"}
     restart:
       - {via: cerberus, resource: studio, verb: reload, run: true}
     health: {url: "http://127.0.0.1:8191/healthz", expect_status: [200], timeout: 60s}

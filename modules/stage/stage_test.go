@@ -472,6 +472,95 @@ func TestStartInstanceThatExits(t *testing.T) {
 	}
 }
 
+// fakeIdentity is a disposable instance's sign-in routes: /api/setup says whether setup is
+// open (404 for a binary without sign-in), /api/login takes stage and the password the fake
+// CLI was given (root/got-password) and sets a session.
+func fakeIdentity(t *testing.T, root string, withSignIn bool) *httptest.Server {
+	mux := http.NewServeMux()
+	if withSignIn {
+		mux.HandleFunc("GET /api/setup", func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(`{"setup_required":true,"setup_over_http":false}`))
+		})
+		mux.HandleFunc("POST /api/login", func(w http.ResponseWriter, r *http.Request) {
+			var in struct{ Username, Password string }
+			_ = json.NewDecoder(r.Body).Decode(&in)
+			got, _ := os.ReadFile(filepath.Join(root, "got-password"))
+			if in.Username != "stage" || in.Password == "" || in.Password != strings.TrimSpace(string(got)) || r.Header.Get("X-Requested-With") == "" || r.Header.Get("Origin") == "" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			http.SetCookie(w, &http.Cookie{Name: "studio_session", Value: "sess", Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
+		})
+	}
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// fakeCLI is a stand-in binary for `identity setup` and `identity key create`: it records what it
+// was given in root and writes the key where --out says.
+const fakeCLI = `#!/bin/sh
+echo "$HOME $STUDIO_DATA_DIR $*" >> "$ROOT/calls"
+case "$1 $2" in
+"identity setup") read -r pw; printf '%s\n' "$pw" > "$ROOT/got-password"; echo "owner stage created" ;;
+"identity key")
+  while [ $# -gt 0 ]; do [ "$1" = "--out" ] && out="$2"; shift; done
+  echo "key_fake" > "$out"; echo "cred_1" ;;
+*) sleep 60 ;;
+esac
+`
+
+// signIn makes the owner and the key with the instance's own env, then a session; a binary
+// without sign-in fails clearly, and one that never answers is stopped, not waited on.
+func TestSignIn(t *testing.T) {
+	root := t.TempDir()
+	exe := filepath.Join(root, "studio")
+	if err := os.WriteFile(exe, []byte(fakeCLI), 0o700); err != nil { //nolint:gosec // a test script
+		t.Fatal(err)
+	}
+	env := isolatedEnv(os.Environ(), filepath.Join(root, "home"), "STUDIO_DATA_DIR="+filepath.Join(root, "data"), "ROOT="+root)
+
+	srv := fakeIdentity(t, root, true)
+	cred, err := signIn(context.Background(), exe, srv.URL, env, root, 10*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cred.Key != "key_fake" || cred.Session == nil || cred.Session.Value != "sess" {
+		t.Fatalf("cred %+v", cred)
+	}
+	calls, _ := os.ReadFile(filepath.Join(root, "calls"))
+	want := filepath.Join(root, "home") + " " + filepath.Join(root, "data") + " identity "
+	for _, line := range strings.Split(strings.TrimSpace(string(calls)), "\n") {
+		if !strings.HasPrefix(line, want) {
+			t.Errorf("not the instance's env: %q", line)
+		}
+	}
+	if !strings.Contains(string(calls), "identity setup --username stage") || !strings.Contains(string(calls), "--scope studio.read --scope studio.use") || strings.Contains(string(calls), "*") {
+		t.Errorf("calls %s", calls)
+	}
+	if fi, err := os.Stat(filepath.Join(root, "auth")); err != nil || fi.Mode().Perm() != 0o700 {
+		t.Errorf("auth dir %v %v", fi, err)
+	}
+
+	// A binary without sign-in: no /api/setup.
+	old := fakeIdentity(t, root, false)
+	if _, err := signIn(context.Background(), exe, old.URL, env, root, 10*time.Second); err == nil || !strings.Contains(err.Error(), "predates auth: identity") {
+		t.Fatalf("old binary: %v", err)
+	}
+	// A binary that does not know the command and keeps running: stopped at the timeout.
+	stuck := filepath.Join(root, "stuck")
+	if err := os.WriteFile(stuck, []byte("#!/bin/sh\nsleep 60\n"), 0o700); err != nil { //nolint:gosec // a test script
+		t.Fatal(err)
+	}
+	began := time.Now()
+	if _, err := signIn(context.Background(), stuck, srv.URL, env, root, time.Second); err == nil || !strings.Contains(err.Error(), "studio identity setup did not finish") {
+		t.Fatalf("stuck: %v", err)
+	}
+	if d := time.Since(began); d > 8*time.Second {
+		t.Fatalf("waited %s on a stuck command", d)
+	}
+}
+
 // fakeStudio is a stand-in for the disposable instance: the routes a run uses, and a page with
 // one desk window. ignore lists settings it will not take (to check the run refuses to record).
 type fakeStudio struct {
@@ -480,9 +569,22 @@ type fakeStudio struct {
 	set      map[string]bool
 	ignore   map[string]bool
 	calls    []string
+	// noSession: the instance gives the runner a session the page does not take.
+	noSession bool
 }
 
+// The fake's credentials: its /api answers only the key, and its page draws the desk only for
+// the session (the sign-in otherwise), as Studio's do with auth: identity.
+const (
+	fakeKey     = "key_fake-runner"
+	fakeSession = "fake-session"
+)
+
+const fakeSignIn = `<!doctype html><html><head><title>Fake Studio</title></head><body>
+<h1>Sign in</h1><form><input name="username"><input type="password" name="password"><button>Sign in</button></form></body></html>`
+
 const fakePage = `<!doctype html><html><head><title>Fake Studio</title></head><body style="margin:0;font:16px sans-serif">
+<div data-layout="free">
 <div data-window="w1" style="padding:20px">
   <h1>Demo window</h1>
   <label for="n">Name</label> <input id="n" style="width:200px">
@@ -491,7 +593,7 @@ const fakePage = `<!doctype html><html><head><title>Fake Studio</title></head><b
   <p id="out"></p>
   <div style="height:1800px;background:linear-gradient(#eee,#456)"></div>
   <p>Bottom line</p>
-</div></body></html>`
+</div></div></body></html>`
 
 func newFakeStudio(t *testing.T) (*fakeStudio, *httptest.Server) {
 	f := &fakeStudio{settings: map[string]any{"media.design_url": "http://127.0.0.1:8110/design-suite", "media.audio_url": "http://127.0.0.1:8112/audio-suite", "chat.url": "http://127.0.0.1:8790", "chat.key_file": "/real/token"},
@@ -543,19 +645,39 @@ func newFakeStudio(t *testing.T) (*fakeStudio, *httptest.Server) {
 		f.mu.Unlock()
 		j(w, map[string]bool{"ok": true})
 	})
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
+		if c, err := r.Cookie("studio_session"); err != nil || c.Value != fakeSession {
+			_, _ = w.Write([]byte(fakeSignIn))
+			return
+		}
 		_, _ = w.Write([]byte(fakePage))
 	})
-	srv := httptest.NewServer(mux)
+	guard := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") && r.Header.Get("Authorization") != "Bearer "+fakeKey {
+			f.mu.Lock()
+			f.calls = append(f.calls, "401 "+r.Method+" "+r.URL.Path)
+			f.mu.Unlock()
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+	srv := httptest.NewServer(guard)
 	t.Cleanup(srv.Close)
 	return f, srv
 }
 
-type fakeInstance struct{ base string }
+type fakeInstance struct {
+	base    string
+	session string
+}
 
 func (f fakeInstance) Base() string { return f.base }
 func (fakeInstance) Stop()          {}
+func (f fakeInstance) Credential() credential {
+	return credential{Key: fakeKey, Session: &http.Cookie{Name: "studio_session", Value: f.session, HttpOnly: true, SameSite: http.SameSiteStrictMode}}
+}
 
 // recordingModule is the module with a fake disposable instance and the real Chrome and
 // ffmpeg (skipped when either is missing). It keeps the browser each run started.
@@ -567,7 +689,14 @@ func recordingModule(t *testing.T) (*mod, *moduletest.Host, *fakeStudio, *[]*chr
 	}
 	m, h := start(t)
 	f, srv := newFakeStudio(t)
-	m.startInstance = func(context.Context, string) (instanceHandle, error) { return fakeInstance{srv.URL}, nil }
+	m.startInstance = func(context.Context, string) (instanceHandle, error) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if f.noSession {
+			return fakeInstance{srv.URL, "not-the-session"}, nil
+		}
+		return fakeInstance{srv.URL, fakeSession}, nil
+	}
 	var browsers []*chrome
 	var mu sync.Mutex
 	m.startBrowser = func(ctx context.Context, root string, w, hh int) (browserHandle, error) {
@@ -672,8 +801,9 @@ func TestRunLifecycle(t *testing.T) {
 	if settings["media.design_url"] != "http://127.0.0.1:1/design-suite" || settings["media.audio_url"] != "http://127.0.0.1:1/audio-suite" || settings["chat.key_file"] != "" {
 		t.Fatalf("settings %v", settings)
 	}
-	// The settings went in before anything else, as the owner's page (Origin set); the desk was cleared.
-	if !strings.HasPrefix(calls, "PUT ") || !strings.Contains(calls, "PUT media.design_url http://127.0.0.1:") || !strings.Contains(calls, "desk open,desk focus") || strings.Index(calls, "desk close") > strings.Index(calls, "desk open") || !strings.Contains(calls, "seed") {
+	// The settings went in before anything else, as the owner's page (Origin set) with the key;
+	// the desk was cleared.
+	if strings.Contains(calls, "401 ") || !strings.HasPrefix(calls, "PUT ") || !strings.Contains(calls, "PUT media.design_url http://127.0.0.1:") || !strings.Contains(calls, "desk open,desk focus") || strings.Index(calls, "desk close") > strings.Index(calls, "desk open") || !strings.Contains(calls, "seed") {
 		t.Fatalf("calls %s", calls)
 	}
 	noLeftovers(t, m, *browsers)
@@ -766,6 +896,24 @@ func TestRunRefusesWhenMediaIsNotDead(t *testing.T) {
 	}
 	if len(*browsers) != 0 {
 		t.Fatal("Chrome started before the settings were checked")
+	}
+	noLeftovers(t, m, *browsers)
+}
+
+// A browser the instance does not take as signed in shows the sign-in: the run stops before it
+// records anything, and says why.
+func TestRunRefusesWhenNotSignedIn(t *testing.T) {
+	m, h, f, browsers := recordingModule(t)
+	f.mu.Lock()
+	f.noSession = true
+	f.mu.Unlock()
+	out, err := h.Tool("stage_run", `{"title":"x","steps":[{"op":"wait","ms":1}],"wait_seconds":90}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rv := out.(RunView)
+	if rv.Status != statusFailed || !strings.Contains(rv.Error, "shows its sign-in") || rv.VideoURL != "" {
+		t.Fatalf("run %+v", rv.Run)
 	}
 	noLeftovers(t, m, *browsers)
 }
