@@ -70,6 +70,8 @@ interface Look {
   theme?: Mode
   type: TypeStyle
   viewport: number
+  /** "fit" scales the frame down to the stage; absent: actual size (100%), scrolling sideways. */
+  zoom?: "fit"
 }
 
 /** The window's args: what reopening restores. */
@@ -104,7 +106,7 @@ function normalLook(raw: unknown, cat: Catalogue | null, fallback?: Partial<Look
   const theme: Mode = l.theme === "light" || l.theme === "dark" ? l.theme : ""
   const type: TypeStyle = l.type === "mono" ? "mono" : "mixed"
   const viewport = VIEWPORTS.includes(l.viewport as (typeof VIEWPORTS)[number]) ? (l.viewport as number) : (fallback?.viewport ?? 1280)
-  return { palette, theme, type, viewport }
+  return l.zoom === "fit" ? { palette, theme, type, viewport, zoom: "fit" } : { palette, theme, type, viewport }
 }
 
 function argsOf(raw: Record<string, unknown> | undefined, cat: Catalogue | null): Args {
@@ -304,6 +306,25 @@ function LookRow({
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
+      <ToggleGroup
+        size="sm"
+        spacing={0}
+        variant="outline"
+        value={[look.zoom ?? "actual"]}
+        onValueChange={(v: string[]) => {
+          if (!v[0]) return
+          const { zoom: _old, ...rest } = look
+          onChange(v[0] === "fit" ? { ...rest, zoom: "fit" } : rest)
+        }}
+        aria-label="Zoom"
+      >
+        <ToggleGroupItem value="actual" aria-label="Actual size, 100%" title="Actual size: scroll sideways when wider than the stage">
+          100%
+        </ToggleGroupItem>
+        <ToggleGroupItem value="fit" aria-label="Fit the stage" title="Scale down to fit the stage">
+          Fit
+        </ToggleGroupItem>
+      </ToggleGroup>
     </div>
   )
 }
@@ -354,7 +375,8 @@ function SpecimenFrame({
   }, [])
   useEffect(() => setHeight(null), [specimen.id])
 
-  const scale = room > 0 ? Math.min(1, room / look.viewport) : 1
+  const fitScale = room > 0 ? Math.min(1, room / look.viewport) : 1
+  const scale = look.zoom === "fit" ? fitScale : 1
   const h = height ?? 240
   const mode = modeOf(look, cat)
 
@@ -413,6 +435,7 @@ function SpecimenFrame({
           {shown.length > 0 ? ` · ${shown.length} ${shown.length === 1 ? "mark" : "marks"}` : ""}
         </Text>
       </figcaption>
+      <div className="max-w-full overflow-x-auto">
       <div className="relative overflow-hidden border" style={{ width: look.viewport * scale + 2, height: h * scale + 2 }}>
         <iframe
           ref={frame}
@@ -475,6 +498,7 @@ function SpecimenFrame({
             />
           )}
         </div>
+      </div>
       </div>
     </figure>
   )
@@ -708,7 +732,7 @@ function Bench({ win, desk, api }: ViewProps) {
     }
     // Not in front: frame A takes the mark's look.
     const own = cat.palettes.find((p) => p.id === a.palette)?.mode
-    update({ ...args, a: { palette: a.palette, theme: own === a.theme ? "" : a.theme, type: a.type, viewport: a.viewport } })
+    update({ ...args, a: { palette: a.palette, theme: own === a.theme ? "" : a.theme, type: a.type, viewport: a.viewport, zoom: args.a.zoom } })
     if (narrow) setShownFrame("a")
   }
 
