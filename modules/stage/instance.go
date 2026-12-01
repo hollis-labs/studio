@@ -78,6 +78,17 @@ next:
 	return append(out, extra...)
 }
 
+// withTmp sets TMPDIR to dir, replacing any inherited one (the first of duplicates wins).
+func withTmp(env []string, dir string) []string {
+	out := make([]string, 0, len(env)+1)
+	for _, kv := range env {
+		if !strings.HasPrefix(kv, "TMPDIR=") {
+			out = append(out, kv)
+		}
+	}
+	return append(out, "TMPDIR="+dir)
+}
+
 // freePort is a TCP port on the loopback that nothing listens on just now.
 func freePort() (int, error) {
 	l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -471,9 +482,34 @@ type chrome struct {
 	p    *proc
 	port int
 	log  *tail
+	tmp  string // Chrome's own short TMPDIR, removed when it stops
 }
 
-func (c *chrome) Stop() { c.p.stop(3 * time.Second) }
+func (c *chrome) Stop() {
+	c.p.stop(3 * time.Second)
+	removeChromeTmp(c.tmp)
+}
+
+// chromeTmpPrefix names Chrome's scratch dir: directly under the system temp dir and short,
+// because Chrome puts a Unix socket in a com.google.Chrome.* dir under TMPDIR and socket paths
+// are limited to 108 bytes (a dir inside the run root is too deep in tests).
+const chromeTmpPrefix = "ssc-"
+
+// removeChromeTmp removes Chrome's scratch dir, and only a dir this package made: directly
+// in the system temp dir, with its prefix.
+func removeChromeTmp(dir string) {
+	if dir == "" {
+		return
+	}
+	clean := filepath.Clean(dir)
+	if filepath.Dir(clean) != filepath.Clean(os.TempDir()) || !strings.HasPrefix(filepath.Base(clean), chromeTmpPrefix) {
+		return
+	}
+	if fi, err := os.Lstat(clean); err != nil || !fi.IsDir() {
+		return
+	}
+	_ = os.RemoveAll(clean)
+}
 
 // chromeArgs are the browser's flags (those of scripts/e2e-smoke.mjs, plus a fixed window and
 // scale, hidden scrollbars and no audio).
@@ -510,16 +546,23 @@ func startChrome(ctx context.Context, path, root string, width, height int, time
 			return nil, err
 		}
 	}
+	tmp, err := os.MkdirTemp("", chromeTmpPrefix)
+	if err != nil {
+		return nil, err
+	}
 	cmd := exec.Command(path, chromeArgs(profile, width, height)...) //nolint:gosec // the owner's chrome_path setting
 	cmd.Dir = root
-	cmd.Env = isolatedEnv(os.Environ(), home)
+	// Chrome makes com.google.Chrome.* scratch dirs under TMPDIR and does not always remove
+	// them; in a dir of its own they go when Chrome stops.
+	cmd.Env = withTmp(isolatedEnv(os.Environ(), home), tmp)
 	log := newTail(4000)
 	cmd.Stdout, cmd.Stderr = log, log
 	p, err := startProc("chrome", cmd)
 	if err != nil {
+		removeChromeTmp(tmp)
 		return nil, fmt.Errorf("start Chrome (%s): %w", path, err)
 	}
-	c := &chrome{p: p, log: log}
+	c := &chrome{p: p, log: log, tmp: tmp}
 	end := time.Now().Add(timeout)
 	for {
 		if port, ok := devToolsPort(filepath.Join(profile, "DevToolsActivePort")); ok {
@@ -527,6 +570,7 @@ func startChrome(ctx context.Context, path, root string, width, height int, time
 			return c, nil
 		}
 		if p.exited() {
+			c.Stop() // its group may hold helpers; and its scratch dir goes
 			return nil, fmt.Errorf("Chrome exited at start: %s", clip(log.String(), 600))
 		}
 		if time.Now().After(end) {
