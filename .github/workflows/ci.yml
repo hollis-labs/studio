@@ -27,5 +27,14 @@ jobs:
         run: npx tsc --noEmit -p tsconfig.json
       - name: Build (page, then binary)
         run: make build
+      - name: Every menu view in headless Chrome at 1280 and 390 (ubuntu-latest has google-chrome)
+        run: npm run test:e2e -- --out artifacts/e2e-smoke
+      - name: E2E smoke screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-smoke
+          path: artifacts/e2e-smoke
+          if-no-files-found: ignore
       - run: go vet ./...
       - run: go test -race ./...

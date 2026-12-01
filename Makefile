@@ -3,7 +3,7 @@
 SURFACE := go tool surface
 APP     := cmd/studio/surface.yaml
 
-.PHONY: build generate binary test vet typecheck scan ui-verify check serve
+.PHONY: build generate binary test vet typecheck scan ui-verify check serve e2e
 
 # The page and the binary: bin/studio. The copy gate runs first; an edited registry copy fails the build.
 build: ui-verify
@@ -37,6 +37,11 @@ scan:
 
 ui-verify: node_modules
 	npm run ui:verify
+
+# Every menu view of the built app in headless Chrome at 1280 and 390, plus Studio's own checks.
+# Throwaway HOME and data dir, every suite endpoint dead: safe on a developer machine.
+e2e: build
+	node scripts/e2e-smoke.mjs
 
 # What CI runs, in order.
 check: scan ui-verify typecheck build vet test

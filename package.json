@@ -9,7 +9,8 @@
     "ui:verify": "node scripts/verify-surface.mjs",
     "test:ui-gate": "node --test scripts/verify-surface.test.mjs",
     "prebuild": "npm run ui:verify",
-    "test:ui-copies": "node scripts/verify-surface.integration.mjs"
+    "test:ui-copies": "node scripts/verify-surface.integration.mjs",
+    "test:e2e": "node scripts/e2e-smoke.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
