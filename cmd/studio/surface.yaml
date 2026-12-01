@@ -31,3 +31,6 @@ modules:
   # recorded under, spend per project and per tag, a project's assets and its related things by reference.
   # Surface's own projects module (the agent's project notes) is not mounted; this one takes the id.
   - projects
+  # Studio's own (modules/stage): scripted demos of Studio, played in a disposable isolated Studio in headless
+  # Chrome and recorded as MP4s with the time of each step; the director profile writes and runs them.
+  - stage

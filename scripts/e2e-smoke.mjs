@@ -7,7 +7,8 @@
 // /api/desk/actions {type: "open"}) and drawn at 1280x800 and 390x844. A view fails on an uncaught
 // page error or a console error (except Surface's loopback identity probe, a 404 on
 // /api/identity/profile), on a window that did not draw, and at 390 on a document that scrolls
-// sideways. Then Studio's own checks: one specimen page, the Create estimate line, /api/version.
+// sideways. Then Studio's own checks: one specimen page, the Create estimate line, /api/version,
+// Stage's examples and step checks.
 //
 // Safe anywhere: the app runs with a throwaway HOME, STUDIO_DATA_DIR and XDG dirs, on a free
 // port, with the inherited STUDIO_*/SURFACE_*/XDG_* variables dropped, so the installed
@@ -370,6 +371,23 @@ async function main() {
     why.push(...new Set(errors))
     await setSetting("create.design_url", `${DEAD}/design-suite`)
     if (!record("create estimate line", 1280, why, line ? line.split("\n")[0] : "")) await shot("create-estimate")
+  }
+
+  // Studio: Stage lists its two built-in examples, and its validate route passes one and refuses
+  // a step that would generate. Nothing is run here (a run starts a browser and a second Studio).
+  {
+    const why = []
+    const list = await api("/api/m/stage/scenarios")
+    const titles = (list.examples ?? []).map((e) => e.title)
+    for (const t of ["Tour of Create", "Projects on a phone"]) if (!titles.includes(t)) why.push(`no example "${t}" (examples: ${titles.join(", ")})`)
+    const ex = list.examples?.[0]
+    if (ex) {
+      const v = await api("/api/m/stage/validate", "POST", { title: ex.title, width: ex.width, steps: ex.steps })
+      if (!v.ok) why.push(`the example "${ex.title}" does not validate: ${JSON.stringify(v.errors).slice(0, 300)}`)
+    }
+    const bad = await api("/api/m/stage/validate", "POST", { title: "x", steps: [{ op: "api", method: "POST", path: "/api/m/media/run", body: {} }] })
+    if (bad.ok || !JSON.stringify(bad.errors).includes("refused")) why.push(`a step reaching /api/m/media/run was not refused: ${JSON.stringify(bad).slice(0, 300)}`)
+    record("stage examples and step checks", "", why, `${titles.length} examples`)
   }
 }
 

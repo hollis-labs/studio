@@ -47,7 +47,7 @@ func checkAgentDir(t *testing.T, src string) []string {
 // Every module profile here loads as the app will load it, and carries nothing the app owns.
 func TestModuleProfilesLoad(t *testing.T) {
 	dirs, _ := filepath.Glob("*/profile")
-	for _, want := range []string{"assets/profile", "bench/profile", "create/profile"} {
+	for _, want := range []string{"assets/profile", "bench/profile", "create/profile", "stage/profile"} {
 		if !slices.Contains(dirs, want) {
 			t.Fatalf("profiles %v, want %s", dirs, want)
 		}
@@ -97,6 +97,37 @@ func TestBenchProfileIsTheDesignReviewer(t *testing.T) {
 	for _, want := range []string{"bench_source", "bench_mark", "bench_export", "never edit Surface or Studio files"} {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("agent.md does not say %q", want)
+		}
+	}
+}
+
+// Stage's director loads with its two context files (Studio's views, the step vocabulary), and its
+// instructions keep it inside the disposable instance and its api steps to seeding.
+func TestStageProfileIsTheDirector(t *testing.T) {
+	d := filepath.Join("stage", "profile")
+	checkAgentDir(t, d)
+	snap, err := agentdir.Load(withHost(t, d))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snap.Definition.Name != "director" {
+		t.Fatalf("name %q", snap.Definition.Name)
+	}
+	for _, f := range []string{"context/views.md", "context/steps.md"} {
+		if _, err := os.Stat(filepath.Join(d, f)); err != nil {
+			t.Error(err)
+		}
+	}
+	body, _ := os.ReadFile(filepath.Join(d, "agent.md")) //nolint:gosec // the repo's own profile
+	for _, want := range []string{"stage_save", "stage_run", "stage_open", "20 to 60 seconds", "only seed data", "never record anything outside it", "Never click Generate"} {
+		if !strings.Contains(string(body), want) {
+			t.Errorf("agent.md does not say %q", want)
+		}
+	}
+	views, _ := os.ReadFile(filepath.Join(d, "context", "views.md")) //nolint:gosec // the repo's own profile
+	for _, id := range []string{"`create`", "`projects`", "`assets`", "`stage`", "`surface.gallery`"} {
+		if !strings.Contains(string(views), id) {
+			t.Errorf("context/views.md does not list %s", id)
 		}
 	}
 }
