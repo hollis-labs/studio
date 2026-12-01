@@ -611,3 +611,22 @@ func TestFetchOneNotYetIndexed(t *testing.T) {
 		}
 	}
 }
+
+// ids keeps only the listed assets (a project's, which the page reads from projects); an
+// empty list matches nothing.
+func TestSearchByIDs(t *testing.T) {
+	r := start(t)
+	r.library()
+	r.sync()
+	code, body := r.h.Do("GET", "/search?ids=design/ast_brush,audio/aas_stroke,design/ast_none", "")
+	if code != http.StatusOK || !strings.Contains(body, `"total":2`) || !strings.Contains(body, "ast_brush") || !strings.Contains(body, "aas_stroke") {
+		t.Fatalf("ids: %d %s", code, body)
+	}
+	if code, body := r.h.Do("GET", "/search?ids=", ""); code != http.StatusOK || !strings.Contains(body, `"total":0`) {
+		t.Fatalf("empty ids: %d %s", code, body)
+	}
+	// With other filters, both apply.
+	if code, body := r.h.Do("GET", "/search?ids=design/ast_brush,audio/aas_stroke&suite=audio", ""); code != http.StatusOK || !strings.Contains(body, `"total":1`) {
+		t.Fatalf("ids and suite: %d %s", code, body)
+	}
+}

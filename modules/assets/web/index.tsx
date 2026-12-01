@@ -668,6 +668,10 @@ function Library({ win, desk, api }: ViewProps) {
   const [suite, setSuite] = useState(ALL)
   const [kind, setKind] = useState(ALL)
   const [provider, setProvider] = useState(ALL)
+  // A project narrows the library to its assets, which the projects module knows.
+  const [project, setProject] = useState(ALL)
+  const [projects, setProjects] = useState<{ slug: string; name: string }[]>([])
+  const [projectIDs, setProjectIDs] = useState<string[] | null>(null)
   const [sort, setSort] = useState("newest")
   const [limit, setLimit] = useState(PAGE)
   const [page, setPage] = useState<Page | null>(null)
@@ -694,7 +698,27 @@ function Library({ win, desk, api }: ViewProps) {
     const t = setTimeout(() => setQ(query), 250)
     return () => clearTimeout(t)
   }, [query])
-  useEffect(() => setLimit(PAGE), [q, suite, kind, provider, sort])
+  useEffect(() => setLimit(PAGE), [q, suite, kind, provider, sort, project])
+  useEffect(() => {
+    getJSON<{ projects: { slug: string; name: string }[] }>("/api/m/projects/list?status=active").then(
+      (r) => setProjects(r.projects ?? []),
+      () => setProjects([]),
+    )
+  }, [])
+  useEffect(() => {
+    if (project === ALL) {
+      setProjectIDs(null)
+      return
+    }
+    let live = true
+    getJSON<{ assets?: { suite: string; asset_id: string }[] }>(`/api/m/projects/project/${encodeURIComponent(project)}`).then(
+      (d) => live && setProjectIDs((d.assets ?? []).map((a) => `${a.suite}/${a.asset_id}`)),
+      () => live && setProjectIDs([]),
+    )
+    return () => {
+      live = false
+    }
+  }, [project])
 
   const search = useMemo(() => {
     const p = new URLSearchParams({ sort, limit: String(limit) })
@@ -702,8 +726,9 @@ function Library({ win, desk, api }: ViewProps) {
     if (suite !== ALL) p.set("suite", suite)
     if (kind !== ALL) p.set("kind", kind)
     if (provider !== ALL) p.set("provider", provider)
+    if (projectIDs) p.set("ids", projectIDs.join(","))
     return `search?${p}`
-  }, [q, suite, kind, provider, sort, limit])
+  }, [q, suite, kind, provider, sort, limit, projectIDs])
 
   const load = useCallback(() => {
     api.get<Page>(search).then(
@@ -847,6 +872,14 @@ function Library({ win, desk, api }: ViewProps) {
           />
           <FilterSelect label="Kind" value={kind} onChange={setKind} items={kinds} />
           <FilterSelect label="Provider" value={provider} onChange={setProvider} items={providers} />
+          {projects.length > 0 && (
+            <FilterSelect
+              label="Project"
+              value={project}
+              onChange={setProject}
+              items={[{ value: ALL, label: "Any project" }, ...projects.map((p) => ({ value: p.slug, label: p.name }))]}
+            />
+          )}
           <FilterSelect
             label="Sort"
             value={sort}
