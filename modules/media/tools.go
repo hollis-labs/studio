@@ -25,6 +25,10 @@ const (
 const waitProps = `"timeout_seconds":{"type":"integer","description":"How long to wait for the owner when the call needs their approval (over a spend limit). Default 600, at most 3600."},` +
 	`"wait_seconds":{"type":"integer","description":"How long to wait for the suite's job to finish. Default 300, at most 1800. A job still running then is returned with status running and its job_id; the ledger records its cost when it ends."}`
 
+// projectProps are in every generation tool's schema too: what the call is recorded under.
+const projectProps = `"project":{"type":"string","description":"The slug of the project the call is for (projects_list names them). Absent: the current project, if any. \"\" or \"none\": no project."},` +
+	`"tags":{"type":"array","items":{"type":"string"},"description":"Tags for the call (buckets such as sandbox, homebrew, game-dev), recorded with the project's own tags."},`
+
 func raw(s string) json.RawMessage { return json.RawMessage(s) }
 
 // spec is one generation tool: which suite tool it calls, the arguments it passes through
@@ -181,7 +185,7 @@ func (m *mod) tools() []module.Tool {
 		// over a limit). At write level the chat would ask before every call as well.
 		out = append(out, module.Tool{
 			Name: sp.name, Level: module.LevelAct, Description: txt.desc,
-			Input: raw(`{"type":"object","required":` + string(req) + `,"properties":{` + txt.props + waitProps + `}}`),
+			Input: raw(`{"type":"object","required":` + string(req) + `,"properties":{` + txt.props + projectProps + waitProps + `}}`),
 			Describe: func(in json.RawMessage) string {
 				var a map[string]any
 				_ = json.Unmarshal(in, &a)
@@ -199,7 +203,7 @@ func (m *mod) tools() []module.Tool {
 	out = append(out, module.Tool{
 		Name: "media_estimate", Level: module.LevelRead,
 		Description: "What a media_* generation call would cost, before making it: the estimate and its basis, today's spend, the limits, and would_ask (the owner's approval card would come first, and why). Free: it calls no paid tool and records nothing. Give the tool name and the same input you would give it.",
-		Input: raw(`{"type":"object","required":["tool"],"properties":{"tool":{"type":"string","description":"A media generation tool, e.g. media_image_generate"},"input":{"type":"object","description":"The input you would give that tool"}}}`),
+		Input:       raw(`{"type":"object","required":["tool"],"properties":{"tool":{"type":"string","description":"A media generation tool, e.g. media_image_generate"},"input":{"type":"object","description":"The input you would give that tool"}}}`),
 		Run: func(ctx context.Context, _ module.Host, in json.RawMessage) (any, error) {
 			var a struct {
 				Tool  string         `json:"tool"`
@@ -221,17 +225,25 @@ func (m *mod) tools() []module.Tool {
 	})
 	out = append(out, module.Tool{
 		Name: "media_spend", Level: module.LevelRead,
-		Description: "What paid media generation has cost today (in the owner's day_timezone), the per-call and daily limits, spend by provider and the recent calls with their cost and status.",
-		Input:       raw(`{"type":"object","properties":{"limit":{"type":"integer","description":"Recent calls to list. Default 20, at most 200."}}}`),
+		Description: "What paid media generation has cost: today's spend against the per-call and daily limits (the owner's day_timezone), " +
+			"and the spend of a period (today unless since says otherwise) by provider, by project and by tag, narrowed to a project or a tag when given, " +
+			"with the recent calls (their cost, status, project and tags).",
+		Input: raw(`{"type":"object","properties":{"limit":{"type":"integer","description":"Recent calls to list. Default 20, at most 200."},` +
+			`"project":{"type":"string","description":"Only this project's calls (its slug), or none for the calls made under no project."},` +
+			`"tag":{"type":"string","description":"Only the calls with this tag."},` +
+			`"since":{"type":"string","description":"The period: today (default), all, a date (2026-11-30), a time (RFC 3339) or an age (7d is today and the six days before, 12h)."}}}`),
 		Run: func(ctx context.Context, _ module.Host, in json.RawMessage) (any, error) {
 			var a struct {
-				Limit int `json:"limit"`
+				Limit   int    `json:"limit"`
+				Project string `json:"project"`
+				Tag     string `json:"tag"`
+				Since   string `json:"since"`
 			}
 			_ = json.Unmarshal(in, &a)
 			if a.Limit <= 0 {
 				a.Limit = 20
 			}
-			return m.summary(ctx, min(a.Limit, 200))
+			return m.summary(ctx, min(a.Limit, 200), Filter{Project: a.Project, Tag: a.Tag, Since: a.Since})
 		},
 	})
 	return out
@@ -254,7 +266,12 @@ type Result struct {
 	SpendTodayUSD   float64        `json:"spend_today_usd"`
 	DailyLimitUSD   float64        `json:"daily_limit_usd"`
 	PerCallLimitUSD float64        `json:"per_call_limit_usd"`
-	Cost            string         `json:"cost"`
+	// Project is the slug the call was recorded under ("" for none), ProjectName its name, and
+	// Tags the tags recorded with it.
+	Project     string   `json:"project,omitempty"`
+	ProjectName string   `json:"project_name,omitempty"`
+	Tags        []string `json:"tags,omitempty"`
+	Cost        string   `json:"cost"`
 }
 
 func money(v float64) string {
@@ -264,11 +281,16 @@ func money(v float64) string {
 	return fmt.Sprintf("$%.2f", v)
 }
 
-// costLine is the one line shown with every result: "Cost $0.04 (today $1.20 of $25.00)".
-func costLine(cost float64, estimate bool, today, limit float64) string {
+// costLine is the one line shown with every result: "Cost $0.04 (today $1.20 of $25.00)", or
+// with the project the call was made under, "Cost $0.04 · Glitch (today $1.20 of $25.00)".
+// Today and the limit are the whole day's: the limits are not per project.
+func costLine(cost float64, estimate bool, today, limit float64, project string) string {
 	c := money(cost)
 	if estimate && cost > 0 {
 		c = "~" + c + " (estimate)"
+	}
+	if project != "" {
+		c += " · " + project
 	}
 	return fmt.Sprintf("Cost %s (today %s of %s)", c, money(today), money(limit))
 }
@@ -278,7 +300,7 @@ func (m *mod) finishResult(ctx context.Context, r *Result) {
 	spend, _ := m.st.spend(ctx, from, to)
 	r.PerCallLimitUSD, r.DailyLimitUSD = m.limits()
 	r.SpendTodayUSD = round4(spend)
-	r.Cost = costLine(r.CostUSD, r.CostIsEstimate, r.SpendTodayUSD, r.DailyLimitUSD)
+	r.Cost = costLine(r.CostUSD, r.CostIsEstimate, r.SpendTodayUSD, r.DailyLimitUSD, r.ProjectName)
 }
 
 // generate is one paid-generation call, start to end: estimate, check the limits (asking the
@@ -306,8 +328,12 @@ func (m *mod) generate(ctx context.Context, sp spec, input json.RawMessage) (any
 	if err != nil {
 		return nil, err
 	}
+	proj, err := m.projectOf(ctx, in)
+	if err != nil {
+		return nil, err
+	}
 	base := Call{Suite: sp.suite, Tool: sp.suiteTool, Provider: p.provider, Model: p.model, Summary: p.summary,
-		EstimateUSD: p.est.USD, CostNote: "estimate: " + p.est.Basis}
+		EstimateUSD: p.est.USD, CostNote: "estimate: " + p.est.Basis, Project: proj.Slug, Tags: proj.Tags}
 
 	// The gate: the check and the in-flight row it adds are one step.
 	m.gate.Lock()
@@ -345,6 +371,7 @@ func (m *mod) generate(ctx context.Context, sp spec, input json.RawMessage) (any
 			m.changed(row.ID, StatusDenied)
 			r := &Result{Status: "denied", CallID: row.ID, EstimateUSD: p.est.USD, EstimateBasis: p.est.Basis, CostIsEstimate: true,
 				Message: fmt.Sprintf("Not run: %s. Estimated %s; %s. Nothing was sent to the suite and nothing was spent.", why, money(p.est.USD), over)}
+			proj.into(r)
 			m.finishResult(ctx, r)
 			r.Cost = fmt.Sprintf("Cost $0.00, not run (today %s of %s)", money(r.SpendTodayUSD), money(r.DailyLimitUSD))
 			return r, nil
@@ -359,7 +386,7 @@ func (m *mod) generate(ctx context.Context, sp spec, input json.RawMessage) (any
 	}
 	defer m.release(row.ID)
 	m.changed(row.ID, row.Status)
-	return m.execute(ctx, sp, row, args, p, approval, jobWait)
+	return m.execute(ctx, sp, row, args, p, proj, approval, jobWait)
 }
 
 func waitFor(in map[string]any, k string, d, hi time.Duration) time.Duration {
@@ -491,7 +518,7 @@ func (m *mod) jobGet(ctx context.Context, suite, id string, wait int) (job, erro
 }
 
 // execute calls the suite for an approved row and settles the row.
-func (m *mod) execute(ctx context.Context, sp spec, row Call, args map[string]any, p plan, approval string, jobWait time.Duration) (any, error) {
+func (m *mod) execute(ctx context.Context, sp spec, row Call, args map[string]any, p plan, proj project, approval string, jobWait time.Duration) (any, error) {
 	keep := context.WithoutCancel(ctx)
 	b, err := m.suite(sp.suite).call(ctx, sp.suiteTool, args)
 	var j job
@@ -526,6 +553,7 @@ func (m *mod) execute(ctx context.Context, sp spec, row Call, args map[string]an
 		r := &Result{Status: "running", CallID: row.ID, Approval: approval, JobID: row.JobID, Result: j.raw,
 			CostUSD: max(p.est.USD, ptr(j.Estimate)), CostIsEstimate: true, EstimateUSD: p.est.USD, EstimateBasis: p.est.Basis,
 			Message: "The job is still running in the suite. Its cost counts at the estimate until it ends; the ledger records the actual cost then. Check it with " + sp.suite + "_job_get."}
+		proj.into(r)
 		m.finishResult(keep, r)
 		return r, nil
 	}
@@ -536,6 +564,7 @@ func (m *mod) execute(ctx context.Context, sp spec, row Call, args map[string]an
 	r := &Result{Status: "done", CallID: row.ID, Approval: approval, JobID: row.JobID, Result: j.raw, AssetIDs: j.AssetIDs,
 		CostUSD: ptr(settled.ActualUSD), CostIsEstimate: settled.CostIsEstimate, CostNote: settled.CostNote,
 		EstimateUSD: p.est.USD, EstimateBasis: p.est.Basis}
+	proj.into(r)
 	m.finishResult(keep, r)
 	return r, nil
 }
