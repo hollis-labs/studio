@@ -3,6 +3,7 @@
 1. **Branch** as `<type>/<short-slug>` (`feat`, `fix`, `docs`, `chore`). Change one thing.
 2. **Run the checks:** `make check` (public scan, copy gate, typecheck, build, vet, race tests). After editing
    `cmd/studio/surface.yaml`, run `make generate` and commit what it writes; CI fails when the wiring is stale.
+   `make e2e` builds, then opens every menu view in headless Chrome at 1280 and 390 (needs Chrome; CI runs it too).
 3. **Open a pull request** against `main`. Say what it does, what it leaves alone, and which checks ran with what came back.
 
 Commit subjects are conventional commits: type, optional scope, colon, summary.
