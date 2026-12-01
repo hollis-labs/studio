@@ -189,6 +189,14 @@ func (m *mod) routes(h module.Host) {
 			return
 		}
 		f.Limit = min(f.Limit, 500)
+		if q.Has("ids") {
+			f.HasIDs = true
+			for _, id := range strings.Split(q.Get("ids"), ",") {
+				if id = strings.TrimSpace(id); id != "" && len(f.IDs) < 2000 {
+					f.IDs = append(f.IDs, id)
+				}
+			}
+		}
 		rows, total, err := m.st.search(r.Context(), f)
 		if err != nil {
 			writeErr(w, http.StatusInternalServerError, err)

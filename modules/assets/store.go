@@ -327,6 +327,10 @@ type Filter struct {
 	Limit   int
 	Offset  int
 	Missing bool // include assets the suites no longer list
+	// IDs, when set, keeps only these assets ("<suite>/<id>"): a project's assets, which the
+	// page reads from the projects module. Empty IDs with HasIDs set matches nothing.
+	IDs    []string
+	HasIDs bool
 }
 
 func likeTerm(s string) string {
@@ -355,6 +359,11 @@ func (s *store) search(ctx context.Context, f Filter) ([]Asset, int, error) {
 	if f.Since != "" {
 		where = append(where, "created_at >= ?")
 		args = append(args, f.Since)
+	}
+	if f.HasIDs {
+		b, _ := json.Marshal(f.IDs)
+		where = append(where, "(suite || '/' || asset_id) IN (SELECT value FROM json_each(?))")
+		args = append(args, string(b))
 	}
 	cond := strings.Join(where, " AND ")
 	var total int
