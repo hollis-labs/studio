@@ -7,6 +7,8 @@ own creative tools as modules of its own. The first is the Component Workbench.
 
 Opinionated flows over existing tools: no DAW, no Photoshop.
 
+Using it: [docs/guide.md](docs/guide.md).
+
 ## Build and run
 
 Needs Go 1.26.11+ and Node 22+.

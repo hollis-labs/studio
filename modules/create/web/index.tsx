@@ -1079,7 +1079,10 @@ function Studio({ win, desk, api }: ViewProps) {
       ) : (
         recent.slice(0, 30).map((c) => {
           const st = STATUS[c.status] ?? { label: c.status, tone: "neutral" as BadgeTone }
-          const cost = c.actual_usd ?? c.estimate_usd
+          // Denied and failed calls cost nothing; the rest count at the reported cost, else the estimate.
+          const free = c.status === "denied" || c.status === "failed"
+          const cost = free ? 0 : (c.actual_usd ?? c.estimate_usd)
+          const approx = !free && (c.actual_usd === null || c.cost_is_estimate)
           const has = (c.asset_ids ?? []).length > 0
           return (
             <Item key={c.id} as="button" size="dense" disabled={!has} onClick={() => openRecent(c)} title={c.error || c.summary}>
@@ -1087,7 +1090,7 @@ function Studio({ win, desk, api }: ViewProps) {
                 <ItemTitle className="w-full min-w-0">
                   <span className="min-w-0 flex-1 truncate">{TOOL_LABEL[c.tool] ?? c.tool}</span>
                   <span className="tabular-nums">
-                    {c.actual_usd === null || c.cost_is_estimate ? "~" : ""}
+                    {approx ? "~" : ""}
                     {money(cost)}
                   </span>
                 </ItemTitle>
