@@ -529,8 +529,8 @@ function DetailPane({
                     <TableHeader>
                       <TableRow>
                         <TableHead>Provider</TableHead>
-                        <TableHead className="text-right">Calls</TableHead>
-                        <TableHead className="text-right">Spend</TableHead>
+                        <TableHead className="w-20 text-right">Calls</TableHead>
+                        <TableHead className="w-24 text-right">Spend</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -551,8 +551,8 @@ function DetailPane({
                     <TableHeader>
                       <TableRow>
                         <TableHead>Tag</TableHead>
-                        <TableHead className="text-right">Calls</TableHead>
-                        <TableHead className="text-right">Spend</TableHead>
+                        <TableHead className="w-20 text-right">Calls</TableHead>
+                        <TableHead className="w-24 text-right">Spend</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
