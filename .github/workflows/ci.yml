@@ -19,10 +19,10 @@ jobs:
       - run: npm run test:ui-gate
       - run: npm run ui:verify
       - run: npm run test:ui-copies
-      - name: Generated wiring is current
+      - name: Generated wiring and the bench catalogue are current
         run: |
           make generate
-          git diff --exit-code -- cmd web/src/generated
+          git diff --exit-code -- cmd web/src/generated modules/bench/catalogue.json
       - name: Typecheck the page
         run: npx tsc --noEmit -p tsconfig.json
       - name: Build (page, then binary)

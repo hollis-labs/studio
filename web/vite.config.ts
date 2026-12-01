@@ -34,7 +34,14 @@ export default defineConfig({
   resolve: {
     alias: { "@": resolve(root, "src"), "@surface/app": generated },
   },
-  build: { outDir, emptyOutDir: true, chunkSizeWarningLimit: 6000 },
+  build: {
+    outDir,
+    emptyOutDir: true,
+    chunkSizeWarningLimit: 6000,
+    // Two pages: the app, and one gallery specimen alone (specimen.html), which the Component
+    // Workbench (modules/bench) frames. Both go into dist and the binary embeds both.
+    rollupOptions: { input: { main: resolve(root, "index.html"), specimen: resolve(root, "specimen.html") } },
+  },
   server: {
     fs: { allow: [resolve(root, "..")] },
     proxy: { "/api": { target: api, ws: true }, "/mcp": api },

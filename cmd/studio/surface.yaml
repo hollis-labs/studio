@@ -24,3 +24,6 @@ modules:
   - assets
   # Studio's own (modules/create): make an image, sound effect, voice or music with the estimate shown, through media.
   - create
+  # Studio's own (modules/bench): the Component Workbench. A gallery specimen live in any palette, mode, type and
+  # width, marks over it, the design reviewer profile, and the feedback exported as a note.
+  - bench

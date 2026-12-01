@@ -9,12 +9,13 @@ finds a module here before it looks in Surface.
 | `media` | Studio's metered path to paid generation in the media suites, within the owner's spend limits (modules/media/README.md) |
 | `assets` | The library of what the design and audio suites have made: an index, file serving, search, lineage, open in the Viewer (modules/assets/README.md) |
 | `create` | Make an image, a sound effect, a voice line or music without the agent: the estimate as you go, generation through `media`, the result through `assets` (modules/create/README.md) |
+| `bench` | The Component Workbench: a Surface gallery specimen live in any palette, mode, type style and viewport (or two side by side), marks over it, the design reviewer profile, and the feedback exported as a note (modules/bench/README.md) |
 
 ## Agent profiles
 
-`create` and `assets` bring a module agent profile in `profile/` (agent.md, context/, skills/), embedded with
+`create`, `assets` and `bench` bring a module agent profile in `profile/` (agent.md, context/, skills/), embedded with
 `//go:embed all:profile` and `module.ProfileFS`: while the module's window is in front, the app's agent works as it
-(the creative producer, the curator). `modules/profiles_test.go` loads every `modules/*/profile` as the app does
+(the creative producer, the curator, the design reviewer). `modules/profiles_test.go` loads every `modules/*/profile` as the app does
 (libs agentdir beside a stand-in host.yaml, and Nanite's validators) and checks it carries nothing the app owns.
 
 A module a second app needs moves to Surface.

@@ -1,0 +1,5 @@
+/* The specimen page's stylesheet: the app's own theme and the gallery's classes (index.css does as well). */
+@import "tailwindcss";
+@import "./components/surface.css";
+@source "../../node_modules/@hollis-labs/surface-page/dist";
+html, body, #root { height: 100%; margin: 0; }

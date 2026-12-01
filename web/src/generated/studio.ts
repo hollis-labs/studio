@@ -16,6 +16,7 @@ import m12 from "@surface/modules/browser"
 import m13 from "../../../modules/media/web/index"
 import m14 from "../../../modules/assets/web/index"
 import m15 from "../../../modules/create/web/index"
+import m16 from "../../../modules/bench/web/index"
 
 export const app = { name: "studio", title: "Studio" }
 
@@ -36,4 +37,5 @@ export const modules: Record<string, ModuleWeb> = {
   "media": m13,
   "assets": m14,
   "create": m15,
+  "bench": m16,
 }
