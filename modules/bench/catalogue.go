@@ -9,8 +9,7 @@ import (
 
 // catalogueJSON is the gallery's specimen catalogue, generated from the installed
 // @hollis-labs/surface-page/gallery by scripts/bench-catalogue.mjs (make generate). CI fails
-// when it is stale, and TestCatalogueMatchesSurface compares its ids with the Surface module's
-// own list.
+// when it is stale.
 //
 //go:embed catalogue.json
 var catalogueJSON []byte

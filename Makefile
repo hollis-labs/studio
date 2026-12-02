@@ -1,21 +1,29 @@
-# Studio: a Surface app (bin/studio). Surface's modules come from hollis-labs/surface;
-# Studio's own modules live in modules/.
-SURFACE := go tool surface
-APP     := cmd/studio/surface.yaml
+# Studio composes published shared modules and its own modules through Manifold.
+# tools/go.mod is isolated from the application's runtime graph.
+MANIFOLD := GOWORK=off go tool -modfile=tools/go.mod manifold
+APP := cmd/studio/manifold.yaml
 
-.PHONY: build generate binary test vet typecheck scan ui-verify check serve e2e
+.PHONY: setup build generate generate-check binary test vet typecheck scan ui-verify ui-tests pins-check check serve e2e prove-owned-module
+.NOTPARALLEL:
 
-# The page and the binary: bin/studio. The copy gate runs first; an edited registry copy fails the build.
-build: ui-verify
-	$(SURFACE) build -f $(APP)
-
-# Regenerate the wiring after editing cmd/studio/surface.yaml, and the Component Workbench's
-# specimen catalogue (modules/bench/catalogue.json) from the installed gallery package.
-generate: node_modules
-	$(SURFACE) generate -f $(APP)
+setup: node_modules
+	$(MANIFOLD) generate -f $(APP) --install-ui
 	node scripts/bench-catalogue.mjs
 
-# The binary only, with whatever page was last built.
+# Build the actual source-plan web entries, then embed the page in bin/studio.
+build: generate ui-verify
+	npm run build
+	go build -o bin/studio ./cmd/studio
+
+generate: node_modules
+	$(MANIFOLD) generate -f $(APP)
+	node scripts/bench-catalogue.mjs
+
+# The CLI compares regeneration in a disposable copy, including outputs under review.
+generate-check: node_modules
+	$(MANIFOLD) check -f $(APP)
+	node scripts/bench-catalogue.mjs --check
+
 binary: generate
 	go build -o bin/studio ./cmd/studio
 
@@ -24,13 +32,13 @@ node_modules: package-lock.json
 	@touch node_modules
 
 test:
-	go test -race ./...
+	./scripts/test-isolated go test -race ./...
 
 vet:
 	go vet ./...
 
 typecheck: node_modules
-	npx tsc --noEmit -p tsconfig.json
+	npm run typecheck
 
 scan:
 	python3 scripts/scan-public --ref HEAD
@@ -38,13 +46,24 @@ scan:
 ui-verify: node_modules
 	npm run ui:verify
 
-# Every menu view of the built app in headless Chrome at 1280 and 390, plus Studio's own checks.
-# Throwaway HOME and data dir, every suite endpoint dead: safe on a developer machine.
-e2e: build
-	node scripts/e2e-smoke.mjs
+ui-tests: node_modules
+	npm run test:ui-gate
+	npm run test:ui-copies
 
-# What CI runs, in order.
-check: scan ui-verify typecheck build vet test
+# Read the app-selected Substrate BOM; no maintained duplicate pin table.
+pins-check:
+	GOWORK=off go run github.com/hollis-labs/substrate/cmd/substrate pins check --app .
+
+# Bounded subprocess harness with disposable HOME/XDG/data; no installed credentials.
+e2e: build
+	node scripts/e2e-smoke.mjs --out artifacts/e2e-smoke
+
+# CI uses this same gate, including real browser checks at 1280 and 390.
+check: scan generate-check pins-check ui-tests ui-verify typecheck build vet test e2e
+
+# Optional adoption proof: extend only a disposable copy, with unchanged published dependencies.
+prove-owned-module:
+	node scripts/prove-owned-module.mjs
 
 # Build, then serve with a throwaway data dir AND a throwaway home, so the agent config
 # (~/.config/studio: keys and a rotate-on-use Warden credential) of a real install is never

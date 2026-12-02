@@ -12,23 +12,12 @@ jobs:
       - uses: actions/setup-go@v5
         with: { go-version-file: go.mod }
       - uses: actions/setup-node@v4
-        with: { node-version: '22' }
+        with: { node-version: '24' }
       - name: hygiene (secrets, hosts, private paths; tree and history), before anything is built
         run: python3 scripts/scan-public --ref HEAD
       - run: npm ci
-      - run: npm run test:ui-gate
-      - run: npm run ui:verify
-      - run: npm run test:ui-copies
-      - name: Generated wiring and the bench catalogue are current
-        run: |
-          make generate
-          git diff --exit-code -- cmd web/src/generated modules/bench/catalogue.json
-      - name: Typecheck the page
-        run: npx tsc --noEmit -p tsconfig.json
-      - name: Build (page, then binary)
-        run: make build
-      - name: Every menu view in headless Chrome at 1280 and 390 (ubuntu-latest has google-chrome)
-        run: npm run test:e2e -- --out artifacts/e2e-smoke
+      - name: Full repository gate (including isolated runtime and 1280/390 browser checks)
+        run: make check
       - name: E2E smoke screenshots
         if: failure()
         uses: actions/upload-artifact@v4
@@ -36,5 +25,3 @@ jobs:
           name: e2e-smoke
           path: artifacts/e2e-smoke
           if-no-files-found: ignore
-      - run: go vet ./...
-      - run: go test -race ./...

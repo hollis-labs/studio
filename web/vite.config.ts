@@ -1,11 +1,13 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
-import tailwindcss from "@tailwindcss/vite"
 import { surfacePage } from "@hollis-labs/surface-page/vite"
+import tailwindcss from "@tailwindcss/vite"
 import { defineConfig } from "vite"
+import { moduleSources } from "../scripts/module-sources"
+import sources from "./src/generated/studio.sources.json"
 
-// `go tool surface build -f cmd/studio/surface.yaml` runs this with SURFACE_APP (picks
-// src/generated/<app>.ts, written by `surface generate`) and SURFACE_OUT (the app's webui/dist,
+// Manifold builds from cmd/studio/manifold.yaml with SURFACE_APP (picks
+// src/generated/<app>.ts, written by `manifold generate`) and SURFACE_OUT (the app's webui/dist,
 // which the binary embeds).
 const app = process.env.SURFACE_APP ?? "studio"
 const root = import.meta.dirname
@@ -21,7 +23,7 @@ export default defineConfig({
   base: "/",
   plugins: [
     tailwindcss(),
-    surfacePage(),
+    surfacePage({ moduleSources: moduleSources(resolve(root, ".."), sources) }),
     {
       // emptyOutDir removes dist/.gitkeep, which the Go embed needs to compile when unbuilt.
       name: "keep-gitkeep",
