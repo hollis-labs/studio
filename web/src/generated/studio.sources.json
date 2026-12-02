@@ -1,0 +1,153 @@
+{
+  "sources": [
+    {
+      "module": "github.com/hollis-labs/manifold-modules",
+      "webPrefix": "@manifold/modules/",
+      "catalog": "collection.json"
+    }
+  ],
+  "modules": [
+    {
+      "id": "chat",
+      "import": "github.com/hollis-labs/manifold-modules/modules/chat",
+      "web": "@manifold/modules/chat"
+    },
+    {
+      "id": "files",
+      "import": "github.com/hollis-labs/manifold-modules/modules/files",
+      "web": "@manifold/modules/files"
+    },
+    {
+      "id": "viewer",
+      "import": "github.com/hollis-labs/manifold-modules/modules/viewer",
+      "web": "@manifold/modules/viewer"
+    },
+    {
+      "id": "align",
+      "import": "github.com/hollis-labs/manifold-modules/modules/align",
+      "web": "@manifold/modules/align"
+    },
+    {
+      "id": "drafts",
+      "import": "github.com/hollis-labs/manifold-modules/modules/drafts",
+      "web": "@manifold/modules/drafts"
+    },
+    {
+      "id": "notes",
+      "import": "github.com/hollis-labs/manifold-modules/modules/notes",
+      "web": "@manifold/modules/notes"
+    },
+    {
+      "id": "diagram",
+      "import": "github.com/hollis-labs/manifold-modules/modules/diagram",
+      "web": "@manifold/modules/diagram"
+    },
+    {
+      "id": "builder",
+      "import": "github.com/hollis-labs/manifold-modules/modules/builder",
+      "web": "@manifold/modules/builder"
+    },
+    {
+      "id": "workbench",
+      "import": "github.com/hollis-labs/manifold-modules/modules/workbench",
+      "web": "@manifold/modules/workbench"
+    },
+    {
+      "id": "workflows",
+      "import": "github.com/hollis-labs/manifold-modules/modules/workflows",
+      "web": "@manifold/modules/workflows"
+    },
+    {
+      "id": "trackers",
+      "import": "github.com/hollis-labs/manifold-modules/modules/trackers",
+      "web": "@manifold/modules/trackers"
+    },
+    {
+      "id": "terminal",
+      "import": "github.com/hollis-labs/manifold-modules/modules/terminal",
+      "web": "@manifold/modules/terminal"
+    },
+    {
+      "id": "browser",
+      "import": "github.com/hollis-labs/manifold-modules/modules/browser",
+      "web": "@manifold/modules/browser"
+    },
+    {
+      "id": "media",
+      "import": "github.com/hollis-labs/studio/modules/media",
+      "web": "modules/media/web/index.tsx"
+    },
+    {
+      "id": "assets",
+      "import": "github.com/hollis-labs/studio/modules/assets",
+      "web": "modules/assets/web/index.tsx"
+    },
+    {
+      "id": "create",
+      "import": "github.com/hollis-labs/studio/modules/create",
+      "web": "modules/create/web/index.tsx"
+    },
+    {
+      "id": "bench",
+      "import": "github.com/hollis-labs/studio/modules/bench",
+      "web": "modules/bench/web/index.tsx"
+    },
+    {
+      "id": "projects",
+      "import": "github.com/hollis-labs/studio/modules/projects",
+      "web": "modules/projects/web/index.tsx"
+    },
+    {
+      "id": "stage",
+      "import": "github.com/hollis-labs/studio/modules/stage",
+      "web": "modules/stage/web/index.tsx"
+    }
+  ],
+  "registryItems": [
+    "badge",
+    "bar-button",
+    "breadcrumb",
+    "button",
+    "card",
+    "card-frame",
+    "checkbox",
+    "collapsible",
+    "conversation",
+    "dialog",
+    "dock-handle",
+    "drop-zone",
+    "dropdown-menu",
+    "empty",
+    "field",
+    "icon-button",
+    "identifier",
+    "input",
+    "input-group",
+    "item",
+    "kbd",
+    "key-value-strip",
+    "label",
+    "markdown",
+    "message",
+    "meta-line",
+    "popover",
+    "progress",
+    "prompt-input",
+    "resizable",
+    "risk-badge",
+    "section-label",
+    "select",
+    "spinner",
+    "switch",
+    "table",
+    "tabs",
+    "terminal",
+    "text",
+    "text-editor",
+    "textarea",
+    "toggle",
+    "toggle-group",
+    "tooltip",
+    "view-header"
+  ]
+}

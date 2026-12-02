@@ -6,10 +6,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -101,81 +97,66 @@ func (r *rig) tool(t *testing.T, name, in string) map[string]any {
 	return m
 }
 
-// The embedded catalogue is the gallery's: about 210 specimens, every one in a known section,
-// with the palettes and the registry template the lock names.
-func TestCatalogueLoads(t *testing.T) {
-	c, err := loadCatalogue(catalogueJSON)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if n := len(c.Specimens); n < 200 || n > 260 {
-		t.Fatalf("%d specimens, want about 210", n)
-	}
-	s, ok := c.Specimen("controls/button-outline")
-	if !ok || s.Item != "button" || s.Variant != "outline" || s.Section != "controls" {
-		t.Fatalf("controls/button-outline = %+v, %v", s, ok)
-	}
-	sections := map[string]bool{}
-	for _, x := range c.Sections {
-		sections[x.ID] = true
-	}
-	for _, x := range c.Specimens {
-		if !sections[x.Section] || !strings.HasPrefix(x.ID, x.Section+"/") || x.Title == "" {
-			t.Errorf("specimen %+v", x)
-		}
-	}
-	if p, ok := c.Palette("nord"); !ok || p.Mode != "dark" {
-		t.Errorf("nord = %+v", p)
-	}
-	if c.Registry.Ref == "" || !strings.Contains(c.Registry.URL, "{ref}") || !strings.Contains(c.Registry.URL, "{name}") {
-		t.Errorf("registry %+v", c.Registry)
-	}
-	// It names the Surface version go.mod and package.json pin (they are kept equal by ui:verify).
-	if "v"+c.Surface != c.Registry.Ref {
-		t.Errorf("catalogue from surface-page %s, registry ref %s", c.Surface, c.Registry.Ref)
-	}
-}
+// Keep parser, lookup and search behavior independent of the published gallery's
+// changing inventory. Generation freshness is checked by the build pipeline.
+const catalogueFixture = `{
+  "palettes": [{"id":"dark","name":"Dark","mode":"dark"}],
+  "specimens": [
+    {"id":"controls/button-outline","section":"controls","item":"button","variant":"outline","title":"Outline button"},
+    {"id":"controls/button-solid","section":"controls","item":"button","variant":"solid","title":"Solid button"},
+    {"id":"cards/approval-expired","section":"cards","item":"card-approval","state":"expired","title":"Expired approval"},
+    {"id":"compositions/example","section":"compositions","title":"Example composition"}
+  ]
+}`
 
-// The catalogue's ids are the Surface release's own published list (web/src/gallery/specimen-ids.json
-// in the Surface module this repository requires): a stale catalogue.json fails here as well as in CI.
-func TestCatalogueMatchesSurface(t *testing.T) {
-	out, err := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", "github.com/hollis-labs/surface").Output()
-	if err != nil {
-		t.Fatalf("go list the Surface module: %v", err)
-	}
-	b, err := os.ReadFile(filepath.Join(strings.TrimSpace(string(out)), "web", "src", "gallery", "specimen-ids.json"))
+func TestCatalogueLoads(t *testing.T) {
+	c, err := loadCatalogue([]byte(catalogueFixture))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var want []string
-	if err := json.Unmarshal(b, &want); err != nil {
-		t.Fatal(err)
+	if s, ok := c.Specimen("controls/button-outline"); !ok || s.Item != "button" || s.Variant != "outline" {
+		t.Fatalf("specimen lookup = %+v, %v", s, ok)
 	}
-	c, _ := loadCatalogue(catalogueJSON)
-	var have []string
-	for _, s := range c.Specimens {
-		have = append(have, s.ID)
+	if _, ok := c.Specimen("missing"); ok {
+		t.Fatal("unknown specimen found")
 	}
-	sort.Strings(want)
-	sort.Strings(have)
-	if strings.Join(want, "\n") != strings.Join(have, "\n") {
-		t.Fatalf("catalogue.json (%d ids) differs from Surface's specimen-ids.json (%d): run make generate", len(have), len(want))
+	if p, ok := c.Palette("dark"); !ok || p.Mode != "dark" {
+		t.Fatalf("palette lookup = %+v, %v", p, ok)
+	}
+	if _, ok := c.Palette("missing"); ok {
+		t.Fatal("unknown palette found")
+	}
+	for _, invalid := range []string{`{`, `{}`, `{"palettes":[{"id":"dark"}]}`, `{"specimens":[{"id":"controls/button"}]}`} {
+		if _, err := loadCatalogue([]byte(invalid)); err == nil {
+			t.Errorf("accepted invalid catalogue: %s", invalid)
+		}
 	}
 }
 
 func TestSearch(t *testing.T) {
-	c, _ := loadCatalogue(catalogueJSON)
-	if got := c.Search("button outline", "", ""); len(got) != 1 || got[0].ID != "controls/button-outline" {
-		t.Errorf("button outline: %v", got)
+	c, err := loadCatalogue([]byte(catalogueFixture))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if got := c.Search("", "", "card-approval"); len(got) < 20 {
-		t.Errorf("card-approval: %d", len(got))
-	}
-	if got := c.Search("EXPIRED", "cards", ""); len(got) == 0 {
-		t.Error("expired: none")
-	}
-	if got := c.Search("no such thing at all", "", ""); len(got) != 0 {
-		t.Errorf("nonsense: %v", got)
+	for _, tc := range []struct {
+		query, section, item string
+		want                 []string
+	}{
+		{query: "button outline", want: []string{"controls/button-outline"}},
+		{item: "button", want: []string{"controls/button-outline", "controls/button-solid"}},
+		{query: "EXPIRED", section: "cards", want: []string{"cards/approval-expired"}},
+		{query: "button", section: "cards"},
+		{query: "expired", item: "button"},
+		{query: "no such thing at all"},
+	} {
+		got := c.Search(tc.query, tc.section, tc.item)
+		ids := make([]string, len(got))
+		for i, specimen := range got {
+			ids[i] = specimen.ID
+		}
+		if strings.Join(ids, ",") != strings.Join(tc.want, ",") {
+			t.Errorf("Search(%q, %q, %q) = %v, want %v", tc.query, tc.section, tc.item, ids, tc.want)
+		}
 	}
 }
 
@@ -277,6 +258,12 @@ func jsonString(s string) string { b, _ := json.Marshal(s); return string(b) }
 // and an answer that is not the item fail with a message, and are not kept.
 func TestSourceCacheAndErrors(t *testing.T) {
 	r := start(t)
+	cat, err := loadCatalogue([]byte(catalogueFixture))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cat.Registry = r.m.cat.Registry
+	r.m.cat = cat
 	out := r.tool(t, "bench_source", `{"specimen":"controls/button-outline"}`)
 	files, _ := out["files"].([]any)
 	if out["item"] != "button" || out["url"] != buttonURL || len(files) != 1 || !strings.Contains(files[0].(map[string]any)["content"].(string), "Button") {
@@ -293,7 +280,7 @@ func TestSourceCacheAndErrors(t *testing.T) {
 	if _, err := r.h.Tool("bench_source", `{"item":"no-such-item"}`); err == nil || !strings.Contains(err.Error(), "has no item") {
 		t.Errorf("missing item: %v", err)
 	}
-	if _, err := r.h.Tool("bench_source", `{"specimen":"workflows/golden-samples"}`); err == nil || !strings.Contains(err.Error(), "composition") {
+	if _, err := r.h.Tool("bench_source", `{"specimen":"compositions/example"}`); err == nil || !strings.Contains(err.Error(), "composition") {
 		t.Errorf("composition: %v", err)
 	}
 	r.reg.files["https://raw.githubusercontent.com/hollis-labs/surface/"+pinnedRef+"/registry/r/badge.json"] = `<html>not json`

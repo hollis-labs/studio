@@ -7,8 +7,15 @@
     "jsx": "react-jsx",
     "strict": true,
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "skipLibCheck": true,
-    "paths": { "@/*": ["./web/src/*"] }
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["./web/src/*"],
+      "@surface/app": ["./web/src/generated/studio.ts"],
+      "@hollis-labs/surface-page/sdk": ["./node_modules/@hollis-labs/surface-page/dist/types/sdk/index.d.ts"],
+      "*": ["./node_modules/@types/*", "./node_modules/*"]
+    }
   },
   "include": ["web/src", "modules/*/web"]
 }

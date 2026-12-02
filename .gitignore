@@ -8,3 +8,9 @@
 # Written by surfacePage() at build time; the path is this machine's.
 /web/src/generated/surface-modules.css
 .DS_Store
+
+# Temporary source-plan TypeScript paths, resolved from the app Go graph.
+/.manifold.tsconfig.json
+
+# Browser verification screenshots and reports.
+/artifacts/

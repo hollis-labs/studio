@@ -12,8 +12,8 @@ jobs:
     with:
       app: studio
       main_pkg: ./cmd/studio
-      node_version: "22"
-      ui_cmd: "npm ci && npm run ui:verify && SURFACE_APP=studio SURFACE_OUT=$PWD/cmd/studio/webui/dist npx vite build --config web/vite.config.ts"
+      node_version: "24"
+      ui_cmd: "npm ci && make generate-check ui-verify && npm run build"
       test_cmd: "go vet ./..."   # the full checks run in ci.yml
       targets: '["linux/amd64"]'
       extra_files: deploy.yaml

@@ -1,9 +1,15 @@
 # Contributing
 
 1. **Branch** as `<type>/<short-slug>` (`feat`, `fix`, `docs`, `chore`). Change one thing.
-2. **Run the checks:** `make check` (public scan, copy gate, typecheck, build, vet, race tests). After editing
-   `cmd/studio/surface.yaml`, run `make generate` and commit what it writes; CI fails when the wiring is stale.
+2. **Run the checks:** `make check` (generation, BOM, public scan, copy gates, typecheck, Vite/Go build,
+   vet, race tests and browser checks). After editing
+   `cmd/studio/manifold.yaml`, run `make generate` and commit what it writes; CI fails when the wiring is stale.
    `make e2e` builds, then opens every menu view in headless Chrome at 1280 and 390 (needs Chrome; CI runs it too).
+   Shared Go/web implementations resolve from the published collection through the generated source plan;
+   keep the Manifold CLI in `tools/go.mod`, separate from the runtime graph. Use published tool releases
+   and verify their checksums.
+   `make prove-owned-module` separately builds a disposable app-owned extension with unchanged dependency pins;
+   it does not start Studio or contact a model/provider.
 3. **Open a pull request** against `main`. Say what it does, what it leaves alone, and which checks ran with what came back.
 
 Commit subjects are conventional commits: type, optional scope, colon, summary.
@@ -18,8 +24,9 @@ Commit subjects are conventional commits: type, optional scope, colon, summary.
 - **A module imports `github.com/hollis-labs/surface/module` and nothing else of Surface.** A core change it needs is a
   Surface change, made there.
 - **Keep `cmd/studio/webui/dist/.gitkeep`.** `go:embed` needs it; don't commit a built page.
-- **Experiments use a throwaway `STUDIO_DATA_DIR` and a throwaway `HOME`** (or `SURFACE_AGENT_CONFIG` and
-  `SURFACE_AGENTS_DIR`): with only the data dir set, a local Studio reads the installed agent config in
+- **Experiments use a throwaway `STUDIO_DATA_DIR` and a throwaway `HOME`** and all XDG config/data/cache/state/runtime
+  roots. `scripts/test-isolated` gives Go tests an environment without inherited credentials; the browser harness
+  does the same for its bounded subprocesses. With only the data dir set, a local Studio reads the installed agent config in
   `~/.config/studio`, including a rotate-on-use Warden credential. A test run killed mid-mint strands it, and
   the installed app's minting stops until an operator re-enrolls. `make serve` isolates both.
 - **Studio has sign-in** (README, "Sign-in"). On a new data dir `make serve` makes a throwaway owner first and prints

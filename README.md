@@ -11,10 +11,22 @@ Using it: [docs/guide.md](docs/guide.md).
 
 ## Build and run
 
-Needs Go 1.26.11+ and Node 22+.
+Needs Go 1.26.11+ and Node 24+.
+
+The published Manifold CLI v0.1.0 is pinned in the isolated `tools/go.mod`. Install the
+page dependencies and generate the selected module wiring and registry closure:
 
 ```sh
-make build        # copy gate, generate the wiring, build the page, build bin/studio
+npm ci
+make setup
+```
+
+`setup`, `generate` and `generate-check` first run `make runtime-deps` to download the root
+application's pinned Go dependencies. The isolated CLI's own build does not necessarily download
+shared runtime sources; explicit app bootstrap lets readonly source inspection work on a fresh cache.
+
+```sh
+make build        # generate wiring, verify registry copies, build the page and bin/studio
 make serve        # build, then serve http://127.0.0.1:8191 with a throwaway data dir and owner (it prints the sign-in)
 ./bin/studio      # serve with the real data dir
 ```
@@ -23,9 +35,10 @@ Data lives under `$XDG_DATA_HOME/surface/studio`, or `STUDIO_DATA_DIR`. The addr
 
 ## Sign-in
 
-Studio runs with sign-in (`auth: identity` in `cmd/studio/surface.yaml`; Surface's `docs/sign-in.md`, Substrate's
-`docs/identity.md`). The page and `/healthz` answer anyone; every other `/api` and `/mcp` call needs a credential,
-and reading needs `studio.read`, changing anything `studio.use`.
+Studio runs with sign-in (`auth: identity` in `cmd/studio/manifold.yaml`; Surface's `docs/sign-in.md`, Substrate's
+`docs/identity.md`). The page, `/healthz` and GET/HEAD `/api/version` answer anyone; sign-in/setup routes also provide
+their public entry points. Application data and `/mcp` require a credential: reading needs
+`studio.read`, changing anything `studio.use`.
 
 - **The owner.** Nobody can claim Studio from an open page. On the host, as the service's user and with the
   service's `STUDIO_DATA_DIR`, make a single-use link and open it within 30 minutes:
@@ -47,17 +60,22 @@ and reading needs `studio.read`, changing anything `studio.use`.
 
 ## How it is put together
 
-- `cmd/studio/surface.yaml` lists the modules. `make generate` writes the Go wiring and
-  `web/src/generated/studio.ts`; everything else in `cmd/studio/` is generated and committed.
-- Surface modules mounted: chat, files, viewer, align, drafts, notes, diagram, builder, workbench, workflows,
+- `cmd/studio/manifold.yaml` lists the modules. `make generate` writes the Go wiring and
+  `web/src/generated/studio.ts` and its source plan; everything else in `cmd/studio/` is generated
+  and committed. `modules.core: none` plus the explicit selection preserves Studio's existing set.
+  Make and CI use `GOWORK=off go tool -modfile=tools/go.mod manifold` from the app root;
+  the CLI graph is separate from application dependencies.
+- Shared collection modules mounted: chat, files, viewer, align, drafts, notes, diagram, builder, workbench, workflows,
   trackers, terminal, browser. Studio's own modules go in `modules/<id>/`: media, assets, create,
-  bench (the Component Workbench), projects (projects and tags; it takes the id of Surface's own projects
+  bench (the Component Workbench), projects (projects and tags; it takes the id of the collection's projects
   module, which Studio does not mount) and stage (scripted demos of Studio recorded as MP4s) (modules/README.md).
 - Stage's recordings are files in the data directory (`modules/stage/runs/<run id>/`), not rows; `stage.keep_runs`
   (default 50) bounds them. A run starts this binary as a disposable instance (throwaway HOME and data dir, its own
   port, media endpoints dead) and headless Chrome, each in its own process group, and stops both by group.
-- Surface's modules arrive as `@surface/modules/<id>`, resolved by `surfacePage()` from the Surface Go module this
-  repository requires.
+- Shared modules arrive from `github.com/hollis-labs/manifold-modules v0.1.0` as
+  `@manifold/modules/<id>`. Manifold writes the portable `web/src/generated/studio.sources.json`;
+  `scripts/module-sources.ts` resolves it through the full readonly app Go graph. TypeScript and
+  `surfacePage({ moduleSources })` consume those actual Go-cache source files with app-owned aliases intact.
 - The page has a second entry, `web/specimen.html`: one gallery specimen alone, which the Component Workbench frames
   (modules/bench/README.md). `make generate` also writes `modules/bench/catalogue.json` from the gallery package.
 - The page draws with the Surface registry components in `web/src/components/ui`, installed copies at the ref in
@@ -66,8 +84,12 @@ and reading needs `studio.read`, changing anything `studio.use`.
 ## One version line
 
 Surface is pinned exactly and identically in `go.mod`, `package.json` (`@hollis-labs/surface-*`) and `ui.lock.json`
-(`ref`). Substrate is the version that Surface release requires. To move: set all three to the new release,
-`npm install`, `npx surface-ui sync`, `go mod tidy`, `make generate`, `make check`, and commit.
+(`ref`), currently v0.29.0. The selected Substrate BOM is the authority for platform pins;
+`make pins-check` reads it through the app-selected Substrate CLI. The shared collection and
+isolated Manifold tool are separately versioned dependencies, with compatible runtime requirements.
+To move: choose compatible published versions, update the exact Surface Go/npm/registry pins,
+`npm install`, `npx surface-ui sync`, `go mod tidy`, `make setup`, then `make check`.
+Do not add a second platform-version table, local replaces, copied shared sources, or fake SDK aliases.
 
 ## Releases and deploys
 
@@ -84,7 +106,7 @@ Surface is pinned exactly and identically in `go.mod`, `package.json` (`@hollis-
 - Run `scripts/predeploy-stores --target linux-studio` on the host first. It refuses when the live data dir holds a
   store `deploy.yaml` doesn't list; add any new module store there.
 - After a deploy, `/api/version` reports the commit (`app_revision`, `app_modified`) and the Surface versions. It
-  needs a credential (`curl -H "Authorization: Bearer $(cat <key file>)" …`); `/healthz` does not.
+  is public for GET/HEAD and contains build metadata only; application data still needs a credential.
 - **The first deploy with sign-in** (see "Sign-in"): set `STUDIO_PUBLIC_URL` (and `STUDIO_TRUSTED_PROXIES` behind a
   proxy) in the service's env file before the reload; afterwards run `studio identity setup-link --url <public URL>`
   on the host with the service's env and open the link; then give every client of Studio's `/api` or `/mcp` its own

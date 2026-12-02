@@ -2,17 +2,13 @@ module github.com/hollis-labs/studio
 
 go 1.26.11
 
-tool (
-	github.com/hollis-labs/substrate/cmd/substrate
-	github.com/hollis-labs/surface/cmd/surface
-)
-
 require (
 	github.com/coder/websocket v1.8.15
 	github.com/hollis-labs/libs/agent/agentdir v0.6.0
-	github.com/hollis-labs/nanite v0.19.0
-	github.com/hollis-labs/substrate v0.1.1-0.20261129211305-786189ce2e4c
-	github.com/hollis-labs/surface v0.28.1
+	github.com/hollis-labs/manifold-modules v0.1.0
+	github.com/hollis-labs/nanite v0.21.0
+	github.com/hollis-labs/substrate v0.1.1-0.20261201061028-6f985c952f12
+	github.com/hollis-labs/surface v0.29.0
 	github.com/modelcontextprotocol/go-sdk v1.8.0
 )
 
@@ -38,7 +34,7 @@ require (
 	github.com/google/jsonschema-go v0.4.3 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.30.0 // indirect
-	github.com/hollis-labs/libs/agent/chat v0.2.0 // indirect
+	github.com/hollis-labs/libs/agent/chat v0.4.0 // indirect
 	github.com/hollis-labs/libs/agent/core v0.5.0 // indirect
 	github.com/hollis-labs/libs/agent/desk v0.1.0 // indirect
 	github.com/hollis-labs/libs/agent/steer v0.2.0 // indirect
@@ -121,5 +117,6 @@ require (
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.12.1 // indirect
 	modernc.org/sqlite v1.60.1 // indirect
+	mvdan.cc/sh/v3 v3.14.1 // indirect
 	rsc.io/qr v0.2.0 // indirect
 )

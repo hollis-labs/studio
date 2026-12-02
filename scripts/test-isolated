@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Runtime checks must never inherit an installed app's configuration or credentials.
+set -euo pipefail
+test_root=$(mktemp -d)
+trap 'rm -rf "$test_root"' EXIT
+module_cache=$(go env GOMODCACHE)
+mkdir -p "$test_root"/{home,config,data,cache,state,runtime,studio,agents}
+chmod 700 "$test_root/runtime"
+env -i PATH="$PATH" \
+  HOME="$test_root/home" XDG_CONFIG_HOME="$test_root/config" \
+  XDG_DATA_HOME="$test_root/data" XDG_CACHE_HOME="$test_root/cache" \
+  XDG_STATE_HOME="$test_root/state" XDG_RUNTIME_DIR="$test_root/runtime" \
+  TMPDIR="$test_root" STUDIO_DATA_DIR="$test_root/studio" \
+  SURFACE_AGENT_CONFIG="$test_root/agent.yaml" SURFACE_AGENTS_DIR="$test_root/agents" \
+  GOMODCACHE="$module_cache" GOCACHE="$test_root/cache/go-build" \
+  GOENV=off GOWORK=off GO111MODULE=on GOFLAGS=-mod=readonly \
+  GOPRIVATE= GONOSUMDB= GONOPROXY= GOSUMDB=sum.golang.org \
+  GOPROXY=https://proxy.golang.org,direct \
+  "$@"

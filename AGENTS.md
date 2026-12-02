@@ -6,5 +6,5 @@ Read `README.md` and `CONTRIBUTING.md` first. The interface rules are Surface's:
 - Views compose `@/components/ui/*` and Tailwind placement only: no raw controls, no colours outside theme tokens,
   no restyling at the call site.
 - Agent tools are Go (`module.Tool`), never page code.
-- The modules Studio mounts are listed in `cmd/studio/surface.yaml`; add one back only with a reason in the PR.
+- The modules Studio mounts are listed in `cmd/studio/manifold.yaml`; add one back only with a reason in the PR.
 - `make check` is what CI runs. Use a throwaway `STUDIO_DATA_DIR` for tests and browser checks.
