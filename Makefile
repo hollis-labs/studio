@@ -3,24 +3,28 @@
 MANIFOLD := GOWORK=off go tool -modfile=tools/go.mod manifold
 APP := cmd/studio/manifold.yaml
 
-.PHONY: setup build generate generate-check binary test vet typecheck scan ui-verify ui-tests pins-check check serve e2e prove-owned-module
+.PHONY: setup runtime-deps build generate generate-check binary test vet typecheck scan ui-verify ui-tests pins-check check serve e2e prove-owned-module
 .NOTPARALLEL:
 
-setup: node_modules
+setup: runtime-deps node_modules
 	$(MANIFOLD) generate -f $(APP) --install-ui
 	node scripts/bench-catalogue.mjs
+
+# Source inspection needs the app's downloaded runtime sources, independently of the tool graph.
+runtime-deps:
+	GOWORK=off go mod download
 
 # Build the actual source-plan web entries, then embed the page in bin/studio.
 build: generate ui-verify
 	npm run build
 	go build -o bin/studio ./cmd/studio
 
-generate: node_modules
+generate: runtime-deps node_modules
 	$(MANIFOLD) generate -f $(APP)
 	node scripts/bench-catalogue.mjs
 
 # The CLI compares regeneration in a disposable copy, including outputs under review.
-generate-check: node_modules
+generate-check: runtime-deps node_modules
 	$(MANIFOLD) check -f $(APP)
 	node scripts/bench-catalogue.mjs --check
 

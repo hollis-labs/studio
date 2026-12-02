@@ -21,6 +21,10 @@ npm ci
 make setup
 ```
 
+`setup`, `generate` and `generate-check` first run `make runtime-deps` to download the root
+application's pinned Go dependencies. The isolated CLI's own build does not necessarily download
+shared runtime sources; explicit app bootstrap lets readonly source inspection work on a fresh cache.
+
 ```sh
 make build        # generate wiring, verify registry copies, build the page and bin/studio
 make serve        # build, then serve http://127.0.0.1:8191 with a throwaway data dir and owner (it prints the sign-in)
