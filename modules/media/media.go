@@ -78,7 +78,7 @@ func (m *mod) Manifest() module.Manifest {
 			},
 		}},
 		Tools: m.tools(),
-		Commands: []module.Command{{
+		Commands: append([]module.Command{{
 			ID: "media.spend", Title: "Media: spend summary", Section: "Media", Hidden: true,
 			// For other modules (Projects): the same summary as media_spend and GET /spend.
 			Run: func(ctx context.Context, _ module.Host, args map[string]any) (any, error) {
@@ -92,7 +92,7 @@ func (m *mod) Manifest() module.Manifest {
 				}
 				return m.summary(ctx, min(max(limit, 0), 200), f)
 			},
-		}},
+		}}, m.kitCommands()...),
 		Store:    &module.Store{Migrations: migrations, Dir: "migrations"},
 		Settings: settings,
 		Slots: []module.Slot{{
@@ -101,6 +101,7 @@ func (m *mod) Manifest() module.Manifest {
 			Tools: []string{"media_spend", "media_image_generate", "media_image_edit", "media_vectorize", "media_voice", "media_sfx", "media_music"},
 			Where: "the spend ledger (media_spend)",
 			Instructions: "Paid generation goes through the media_* tools only. Each result carries its cost; say it when you report the result. " +
+				"When the project has a media Kit, image and voice calls use it (pinned to its current version); name identity, variant and framing (images) or character (voice) from projects_get's kit. " +
 				"Each call is recorded under the current project (or the project you pass) with its tags; media_spend breaks spend down by project and by tag. " +
 				"A call over the owner's limits waits for their approval on a card; if they deny it, do not try again unasked.",
 		}},
@@ -162,6 +163,22 @@ func (m *mod) Start(_ context.Context, h module.Host) error {
 	}
 	h.Handle("POST /run", http.HandlerFunc(m.runRoute))
 	h.Handle("POST /estimate", http.HandlerFunc(m.estimateRoute))
+	// The owner's pick among a call's candidates: a page route only (no tool, no command).
+	h.Handle("POST /kit_pick", http.HandlerFunc(m.kitPickRoute))
+	h.Handle("GET /kit", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		k, err := m.kitGet(r.Context(), strings.ToLower(strings.TrimSpace(r.URL.Query().Get("slug"))), 0)
+		if err != nil {
+			code := http.StatusBadGateway
+			var se *SuiteError
+			if errors.As(err, &se) || !errors.Is(err, errUnreachable) {
+				code = http.StatusUnprocessableEntity
+			}
+			writeErr(w, code, err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(k.summary())
+	}))
 	h.Handle("GET /spend", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		limit := 50

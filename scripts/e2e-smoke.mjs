@@ -24,7 +24,9 @@
 // (nothing listens), so nothing can be generated or spent. The one exception: for the Create
 // check, create.design_url (free reads only: create refuses any other tool) points at a fake
 // design suite in this process, which answers design_providers and fails the run on any other
-// tool. media.* stays dead throughout, so no generation can reach anything. The password and
+// tool. For the Projects Kit check only, media.design_url points at a second fake design suite
+// that answers the free Kit reads (design_kit_list, design_kit_get) and fails the run on any other
+// tool; media.audio_url stays dead throughout, so no generation can reach anything. The password and
 // the key live only in memory and in the temp dir, which is deleted at the end; neither is printed.
 //
 // Run after `make build`: `make e2e`, `npm run test:e2e` or `node scripts/e2e-smoke.mjs`.
@@ -58,6 +60,8 @@ const ALLOWED_FAILS = [
 const OWNER = "e2e"
 const KEY_SCOPES = ["studio.read", "studio.use"]
 const SPECIMEN = "controls/button-outline"
+// The one media Kit the fake Kit suite has (the Projects Kit check).
+const FAKE_KIT = { slug: "e2e-kit", version: 3, title: "E2E pixel kit" }
 // Known defects outside this repository: reported as "known", not failed. Each names the exact
 // console errors it covers; anything else on the view still fails. Remove an entry with its fix.
 // (Surface 0.28.0 fixed the one entry this had: the Workflows view's /api/m/surface 404s, surface#102.)
@@ -75,7 +79,7 @@ const temp = mkdtempSync(join(tmpdir(), "studio-e2e-"))
 const out = outArg < 0 ? mkdtempSync(join(tmpdir(), "studio-e2e-shots-")) : resolve(process.argv[outArg + 1])
 mkdirSync(out, { recursive: true })
 const results = [] // {check, width, ok, why}
-let app, browser, page, fake, seatHost
+let app, browser, page, fake, kitFake, seatHost
 const seatHostMisses = new Set()
 let appLog = ""
 let cleaned = false
@@ -94,7 +98,7 @@ async function cleanup() {
     await page?.send("Browser.close")
   } catch {}
   page?.close()
-  for (const srv of [fake, seatHost]) {
+  for (const srv of [fake, kitFake, seatHost]) {
     srv?.closeAllConnections?.()
     await new Promise((r) => (srv ? srv.close(() => r()) : r()))
   }
@@ -462,6 +466,74 @@ async function main() {
     if (!record("create estimate line", 1280, why, line ? line.split("\n")[0] : "") || outArg >= 0) await shot("create-estimate")
   }
 
+  // Studio: a project pointed at a media Kit shows the Kit's slug and current version in the
+  // Projects view at both sizes. media.design_url is pointed at a fake design suite answering the
+  // free Kit reads only (see the header); an unknown Kit is refused when set.
+  {
+    const calls = []
+    kitFake = createServer((req, res) => fakeKitSuite(req, res, calls))
+    await new Promise((r) => kitFake.listen(0, "127.0.0.1", r))
+    await setSetting("media.design_url", `http://127.0.0.1:${kitFake.address().port}/design-suite`)
+    const setup = []
+    const project = await api("/api/m/projects/projects", "POST", { name: "Kit proof", description: "A project pointed at a fake Kit" })
+    const refused = await fetch(`${base}/api/m/projects/project/${encodeURIComponent(project.slug)}`, {
+      method: "POST", headers: { Authorization: `Bearer ${key}`, Origin: base, "Content-Type": "application/json" }, body: JSON.stringify({ kit: "no-such-kit" }),
+    })
+    if (refused.status !== 422) setup.push(`an unknown Kit was not refused (${refused.status}, want 422)`)
+    const set = await api(`/api/m/projects/project/${encodeURIComponent(project.slug)}`, "POST", { kit: FAKE_KIT.slug })
+    if (set.kit !== FAKE_KIT.slug) setup.push(`the Kit was not set: ${JSON.stringify(set).slice(0, 200)}`)
+    for (const size of WIDTHS) {
+      await clearDesk()
+      const win = (await act({ type: "open", view: "projects", args: { project: project.slug } })).window
+      await act({ type: "focus", id: win.id })
+      await go(base, size)
+      const sel = `document.querySelector(${JSON.stringify(`[data-window="${win.id}"] [data-kit="${FAKE_KIT.slug}"]`)})`
+      const shown = await until(`(() => { const e = ${sel}; return e && e.getAttribute("data-kit-version") === "${FAKE_KIT.version}" ? e.innerText : false })()`)
+      await sleep(500)
+      const why = [...setup]
+      if (!shown) why.push(`no Kit ${FAKE_KIT.slug} v${FAKE_KIT.version} in the project's detail`)
+      else for (const want of [FAKE_KIT.slug, `v${FAKE_KIT.version}`, FAKE_KIT.title, "pixel", "crt", "host"]) if (!shown.includes(want)) why.push(`the Kit section does not show ${want}`)
+      if (size.width <= 390) {
+        const sw = await ev("Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - innerWidth").catch(() => 0)
+        if (sw > 1) why.push(`the page scrolls sideways (${sw}px)`)
+      }
+      const tools = calls.filter((c) => c.startsWith("tool:")).map((c) => c.slice(5))
+      const other = tools.filter((t) => !["design_kit_list", "design_kit_get"].includes(t))
+      if (other.length) why.push(`the design suite was asked for ${[...new Set(other)].join(", ")}: only the free Kit reads may reach it`)
+      why.push(...new Set(errors))
+      if (!record("projects kit", size.width, why, shown ? `${FAKE_KIT.slug} v${FAKE_KIT.version}` : "") || outArg >= 0) await shot(`projects-kit-${size.width}`)
+    }
+    // Create, with the project current: the Kit's controls show, and the estimate prices the
+    // Kit's image defaults (retro-diffusion rd_fast__default, $0.03) rather than Studio's default.
+    // The estimate calls only the free Kit read; create.design_url is dead here, so Create shows
+    // no providers of its own.
+    await api("/api/m/projects/current", "POST", { slug: project.slug })
+    for (const size of WIDTHS) {
+      await clearDesk()
+      const win = (await act({ type: "open", view: "create" })).window
+      await act({ type: "focus", id: win.id })
+      await go(base, size)
+      const w = `document.querySelector(${JSON.stringify(`[data-window="${win.id}"]`)})`
+      const line = await until(`(() => { const t = ${w}?.querySelector('[aria-live="polite"]')?.innerText.trim(); return t && /\\$0\\.03/.test(t) ? t : false })()`)
+      await sleep(500)
+      const text = (await ev(`${w}?.innerText ?? ""`).catch(() => "")) || ""
+      const why = []
+      if (!text.includes(`Kit ${FAKE_KIT.slug}@${FAKE_KIT.version}`)) why.push(`Create does not show the Kit ${FAKE_KIT.slug}@${FAKE_KIT.version}`)
+      if (!/Identity/.test(text) || !/Kit defaults/.test(text)) why.push("Create does not offer the Kit's identity and defaults")
+      if (!line) why.push(`the estimate does not price the Kit's default ($0.03); shown: ${JSON.stringify(text.slice(0, 300))}`)
+      if (size.width <= 390) {
+        const sw = await ev("Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - innerWidth").catch(() => 0)
+        if (sw > 1) why.push(`the page scrolls sideways (${sw}px)`)
+      }
+      const other = calls.filter((c) => c.startsWith("tool:")).map((c) => c.slice(5)).filter((t) => !["design_kit_list", "design_kit_get"].includes(t))
+      if (other.length) why.push(`the design suite was asked for ${[...new Set(other)].join(", ")}: only the free Kit reads may reach it`)
+      why.push(...new Set(errors))
+      if (!record("create with a kit", size.width, why, line ? String(line).split("\n")[0] : "") || outArg >= 0) await shot(`create-kit-${size.width}`)
+    }
+    await api("/api/m/projects/current", "POST", { slug: "" })
+    await setSetting("media.design_url", `${DEAD}/design-suite`)
+  }
+
   // Studio: Stage lists its two built-in examples, and its validate route passes one and refuses
   // a step that would generate. Nothing is run here (a run starts a browser and a second Studio).
   {
@@ -691,6 +763,43 @@ function fakeSuite(req, res, calls) {
       return answer({ result: { content: [{ type: "text", text: JSON.stringify({ providers }) }] } })
     }
     if (msg.method === "tools/call") return answer({ result: { isError: true, content: [{ type: "text", text: "the fake suite answers design_providers only" }] } })
+    answer({ error: { code: -32601, message: `fake suite: no ${msg.method}` } })
+  })
+}
+
+// ---- a fake design suite with one media Kit (FAKE_KIT): the free Kit reads only ----
+
+function fakeKitSuite(req, res, calls) {
+  let body = ""
+  req.on("data", (b) => (body += b))
+  req.on("end", () => {
+    if (req.method !== "POST") return res.writeHead(405).end()
+    let msg
+    try {
+      msg = JSON.parse(body)
+    } catch {
+      return res.writeHead(400).end()
+    }
+    calls.push(msg.method === "tools/call" ? `tool:${msg.params?.name}` : msg.method)
+    if (msg.id === undefined) return res.writeHead(202).end()
+    const answer = (x) => res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: msg.id, ...x }))
+    const text = (v) => answer({ result: { content: [{ type: "text", text: JSON.stringify(v) }] } })
+    if (msg.method === "initialize")
+      return answer({ result: { protocolVersion: msg.params?.protocolVersion ?? "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "fake-kit-suite", version: "0" } } })
+    const kit = {
+      schema: 1, ...FAKE_KIT, archived: false, image_defaults: { provider: "retro-diffusion", model: "rd_fast__default", size: "128x128" },
+      identities: [{ id: "pixel", kind: "mascot", block: "a pixel ghost" }],
+      style: { line: "CRT glow", default_variant: "crt", variants: [{ id: "crt", block: "scanlines" }] },
+      voice_cast: [{ id: "host", provider: "kokoro", voice: "af_heart" }],
+    }
+    if (msg.method === "tools/call" && msg.params?.name === "design_kit_list")
+      return text({ home: "/kits", kits: [{ slug: kit.slug, version: kit.version, title: kit.title, archived: false, identities: ["pixel"], variants: ["crt"], voice_cast: ["host"] }] })
+    if (msg.method === "tools/call" && msg.params?.name === "design_kit_get") {
+      const ref = String(msg.params?.arguments?.slug ?? "")
+      if (ref.split("@")[0] !== kit.slug) return answer({ result: { isError: true, content: [{ type: "text", text: `unknown kit ${JSON.stringify(ref)}` }] } })
+      return text({ ref: `${kit.slug}@${kit.version}`, kit, versions: [1, 2, 3], picks: [] })
+    }
+    if (msg.method === "tools/call") return answer({ result: { isError: true, content: [{ type: "text", text: "the fake suite answers the Kit reads only" }] } })
     answer({ error: { code: -32601, message: `fake suite: no ${msg.method}` } })
   })
 }

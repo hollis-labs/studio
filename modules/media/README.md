@@ -28,6 +28,10 @@ wait for the suite's job: 300 by default, 1800 at most).
 Every generation tool also takes `project` (a project's slug; `""` or `none` for no project) and `tags` (a list, or
 one comma-separated string). See **Projects and tags** below. Neither is passed to the suite.
 
+`media_image_generate`, `media_image_edit` (op `edit` only) and `media_voice` also take `kit` (a media Kit: `slug` or
+`slug@n`; `none` for no Kit) and the ids a Kit names: `identity`, `variant` and `framing` for images, `character` for
+voice. See **Media Kits** below.
+
 The tools are at the act level on purpose. The spend policy decides when the owner is asked. At the write level,
 the chat would also ask before every call.
 
@@ -56,6 +60,55 @@ tables; for `openrouter` the same free `design_models` read), then the gate's ch
 the input lacks (the call itself would be refused). An unknown tool, `media_spend`, or an input that isn't an object
 is a 400; a plan's own refusal (an `op` `media_image_edit` doesn't know) is a 422. The Create view calls it as the
 owner types.
+
+## Media Kits
+
+A Kit is a project's versioned style bible. The design suite owns it (`design_kit_*`; shared-services
+`design-suite/docs/KIT.md`). Studio never edits a Kit and stores nothing of one beyond its slug (on the project, in
+the projects module) and the ref a call was pinned to (on the ledger row).
+
+- **Which Kit.** The call's `kit` input when it has one (`none` for no Kit); otherwise the Kit of the call's project
+  (`projects.current` / `projects.get` return it as `kit`).
+- **Which tools.** `design_generate`, `design_edit` with op `edit`, and `audio_tts`. `audio_sfx`, `audio_music` and
+  `design_vectorize` take no kit, so it is never sent to them and the Kit is not read for them. A Kit named for a
+  local edit op (`remove_bg`, `upscale`) is refused. The project's Kit is not applied to those ops.
+- **Resolved once, pinned.** Before the estimate, the module reads the Kit with `design_kit_get` (a free read) and
+  sends `kit=<slug>@<n>`, so the estimate and the run use the same version. `identity`, `variant`, `framing` and
+  `character` are checked against that version and passed through. When the Kit cannot be read (unknown, no such
+  version, the design suite away), or names no such id, the call is refused before anything is estimated against
+  the day or sent. The Kit is never silently dropped. `identity` and the other ids given without a Kit are refused too.
+- **The estimate prices what will run.** The suite fills what the caller left out from the Kit, and the module fills
+  the same values into the call's arguments first. For images, that is `provider`, `model`, `size`, `quality` and `seed`
+  from `image_defaults` (`design_edit` takes only `provider`, `model` and `quality`). For voice, it is `provider`,
+  `voice`, `model` and the settings (`speed`, `instructions`, `lang`, `stability`, `style`) of the `voice_cast` entry
+  for `character`. Explicit arguments win, as in the suite. Without either, Studio's defaults stand. The estimate, the
+  gate, the approval card and the ledger then work as for any call.
+- **Recorded.** The ledger row's `kit` column and the result's `kit` carry the pinned ref; the summary ends
+  `· kit <slug>@<n>`. `POST /estimate` returns `kit` too.
+
+Commands for the projects module and the pages (hidden): `media.kits` `{include_archived?}` answers
+`design_kit_list`'s `{kits}` (without the store's path), and `media.kit_get` `{slug}` answers a summary of the
+version: `ref`, `slug`, `version`, `title`, `versions`, the `identities`, `variants`, `framing` and `voice_cast`
+ids, and `image_defaults`. The summary never includes the Kit's text. `GET /kit?slug=` answers the same summary for Create.
+
+### The owner's pick: `POST /kit_pick`
+
+When the person picks among the images one call made under a Kit, the page records it with
+`{call_id, shown, picked, reason, blind, identity?, variant?}`. The module makes **one** `design_kit_pick` call
+with:
+
+- `kit`: the ref the call was pinned to, or the project's Kit when the call had none;
+- `shown`: the candidates in the order shown (default: the call's assets);
+- `picked`, `reason` and `blind` as given (`blind` defaults to false: Create shows the provider);
+- `by`: the signed-in person's username, from the identity session;
+- `source_ref`: `studio.media.call:<call id>`;
+- `context`: `{identity, variant, job_id}`.
+
+It is a page route only: no tool or command makes a pick, so no agent or model judge can. A request without a
+signed-in person (an API key, auth off) or from a delegate actor is refused with a 403. The call must be a finished
+design call whose candidates include everything in `shown` (two or more). `picked` must be a non-empty subset of
+`shown`, `reason` must not be empty, and the call's project must have a Kit. Every refusal comes before the suite
+is asked. The pick costs nothing and writes nothing to the ledger.
 
 ## The spend rules
 
@@ -144,8 +197,8 @@ All of these are owner-only. The agent can't change its own limits or redirect t
 `<data>/modules/media/media.db`, with one table, `calls` (the ledger): id, created_at (UTC), day (in
 `day_timezone`), suite, tool, provider, model, a short request summary, estimate_usd, actual_usd, cost_note,
 status (`approved_auto`, `approved_by_owner`, `denied`, `done`, `failed`, `unknown`), asset_ids, card_id, job_id, error,
-project (slug, `''` for none) and tags (a JSON array). Migration `0002_project_tags.sql` added the last two; rows from
-before keep project `''` and no tags.
+project (slug, `''` for none), tags (a JSON array) and kit (the Kit ref the call was pinned to, `''` for none).
+Migration `0002_project_tags.sql` added project and tags, `0003_kit.sql` added kit; rows from before keep `''` and no tags.
 It is in `deploy.yaml`'s preflight backups.
 
 ## Limits of what it knows

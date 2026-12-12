@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
@@ -29,6 +30,9 @@ type fakeSuite struct {
 	failSubmit string  // a submit returns this error
 	failJob    string  // a job ends failed with this error
 	hold       chan struct{}
+	// kits are the media Kits the design suite has, by slug: the version document as
+	// design_kit_get returns it (slug and version set).
+	kits map[string]map[string]any
 }
 
 func newFakeSuite(t *testing.T, prefix string) *fakeSuite {
@@ -79,6 +83,36 @@ func newFakeSuite(t *testing.T, prefix string) *fakeSuite {
 		}
 	}
 	if prefix == "design" {
+		add("design_kit_list", func(a map[string]any) (any, string) {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			out := []map[string]any{}
+			for slug, k := range f.kits {
+				archived, _ := k["archived"].(bool)
+				if archived && a["include_archived"] != true {
+					continue
+				}
+				out = append(out, map[string]any{"slug": slug, "version": k["version"], "title": k["title"], "archived": archived})
+			}
+			return map[string]any{"home": "/kits", "kits": out}, ""
+		})
+		add("design_kit_get", func(a map[string]any) (any, string) {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			ref, _ := a["slug"].(string)
+			slug, ver, _ := strings.Cut(ref, "@")
+			k, ok := f.kits[slug]
+			if !ok {
+				return nil, fmt.Sprintf("unknown kit %q", slug)
+			}
+			if ver != "" && ver != fmt.Sprint(k["version"]) {
+				return nil, fmt.Sprintf("kit %s has no version %s", slug, ver)
+			}
+			return map[string]any{"ref": fmt.Sprintf("%s@%v", slug, k["version"]), "kit": k, "versions": []int{1, 2, 3}, "picks": []any{}}, ""
+		})
+		add("design_kit_pick", func(a map[string]any) (any, string) {
+			return map[string]any{"v": 1, "pick_id": "pick_test", "kit": a["kit"], "shown": a["shown"], "picked": a["picked"]}, ""
+		})
 		add("design_vectorize", func(a map[string]any) (any, string) {
 			return map[string]any{"job_id": "job_v", "asset_id": "ast_vec", "file": "x.svg", "format": "svg"}, ""
 		})
@@ -115,6 +149,16 @@ func newFakeSuite(t *testing.T, prefix string) *fakeSuite {
 	f.srv = httptest.NewServer(h)
 	t.Cleanup(f.srv.Close)
 	return f
+}
+
+// argsOf is what the suite was sent on its i-th call of tool.
+func (f *fakeSuite) argsOf(tool string, i int) map[string]any {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if i >= len(f.args[tool]) {
+		return nil
+	}
+	return f.args[tool][i]
 }
 
 func (f *fakeSuite) count(tool string) int {

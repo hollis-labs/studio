@@ -14,6 +14,12 @@
 // routes; hidden when the app has no projects module). Generate passes the project and tags
 // shown here explicitly, so what a call is recorded under is what this window says, whatever
 // another window or the agent switches meanwhile.
+//
+// When that project has a media Kit (read with media's GET kit), image mode offers its
+// identities and variants and, by default, leaves provider, model, size and quality to the Kit's
+// image defaults; voice mode offers its cast. After a run of two or more images under a Kit, the
+// person can record which they pick and why (media's POST kit_pick: one design_kit_pick, by the
+// signed-in person; no agent can).
 import { Icon, type ModuleWeb, useEvent, type ViewProps } from "@hollis-labs/surface-page/sdk"
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Badge, type BadgeTone } from "@/components/ui/badge"
@@ -84,6 +90,7 @@ interface Quote {
   would_ask: boolean
   why?: string
   missing?: string[]
+  kit?: string
   line: string
 }
 
@@ -91,6 +98,8 @@ interface Quote {
 interface MediaResult {
   status: "done" | "running" | "denied"
   call_id: string
+  /** The media Kit the call was pinned to (slug@n). */
+  kit?: string
   message?: string
   asset_ids?: string[]
   cost: string
@@ -118,7 +127,20 @@ interface Call {
 /** The projects module's GET /list, as far as this page reads it. */
 interface ProjectList {
   current: string
-  projects: { slug: string; name: string; tags: string[] }[]
+  projects: { slug: string; name: string; tags: string[]; kit?: string }[]
+}
+
+/** media's GET /kit: a Kit's current version and the ids a call can name (never its text). */
+interface KitInfo {
+  ref: string
+  slug: string
+  version: number
+  title: string
+  identities: { id: string; kind?: string; title?: string }[]
+  variants: string[]
+  default_variant?: string
+  voice_cast: { id: string; provider: string; voice: string; model?: string }[]
+  image_defaults?: Record<string, string | number>
 }
 
 /** The assets module's GET /asset/{suite}/{id}, as far as this page reads it. */
@@ -160,6 +182,11 @@ interface ImageForm {
   transparent: boolean
   quality: string
   output: string
+  /** With a Kit: the identity and style variant ("" for none / the Kit's default). */
+  identity: string
+  variant: string
+  /** With a Kit: leave provider, model, size and quality to its image defaults. */
+  kitDefaults: boolean
 }
 interface SfxForm {
   prompt: string
@@ -170,6 +197,8 @@ interface VoiceForm {
   text: string
   provider: string
   voice: string
+  /** With a Kit: the voice_cast id ("" for none); its voice replaces provider and voice. */
+  character: string
 }
 interface MusicForm {
   prompt: string
@@ -186,9 +215,9 @@ interface Forms {
 }
 
 const START: Forms = {
-  image: { prompt: "", provider: "", model: "", size: "", n: 1, transparent: false, quality: "medium", output: "vector" },
+  image: { prompt: "", provider: "", model: "", size: "", n: 1, transparent: false, quality: "medium", output: "vector", identity: "", variant: "", kitDefaults: true },
   sfx: { prompt: "", duration_s: "2", loop: false },
-  voice: { text: "", provider: "kokoro", voice: "" },
+  voice: { text: "", provider: "kokoro", voice: "", character: "" },
   music: { prompt: "", provider: "lyria", model: "lyria-3-clip-preview", seconds: "30", vocals: false },
 }
 
@@ -242,17 +271,24 @@ const num = (s: string, lo: number, hi: number, d: number) => {
   return Math.min(hi, Math.max(lo, v))
 }
 
-/** The media tool and input for a mode's form. */
-function requestOf(mode: Mode, f: Forms): { tool: string; input: Record<string, unknown> } {
+/** The media tool and input for a mode's form. With a Kit (the project's), the ids named go too. */
+function requestOf(mode: Mode, f: Forms, kit: KitInfo | null): { tool: string; input: Record<string, unknown> } {
   const tool = modeOf(mode).tool
   switch (mode) {
     case "image": {
       const s = f.image
+      const input: Record<string, unknown> = { prompt: s.prompt.trim(), n: s.n }
+      if (kit) {
+        if (s.identity) input.identity = s.identity
+        if (s.variant) input.variant = s.variant
+      }
+      if (s.transparent) input.transparent = true
+      // The Kit's image defaults fill what is left out, in the estimate and the run alike.
+      if (kit && s.kitDefaults) return { tool, input }
       const shape = IMAGE[s.provider] ?? {}
-      const input: Record<string, unknown> = { prompt: s.prompt.trim(), provider: s.provider, n: s.n }
+      input.provider = s.provider
       if (s.model) input.model = s.model
       if (s.size) input.size = s.size
-      if (s.transparent) input.transparent = true
       if (shape.quality) input.quality = s.quality
       if (shape.output) input.output = s.output
       return { tool, input }
@@ -260,6 +296,7 @@ function requestOf(mode: Mode, f: Forms): { tool: string; input: Record<string, 
     case "sfx":
       return { tool, input: { prompt: f.sfx.prompt.trim(), duration_s: num(f.sfx.duration_s, 0.5, 30, 2), loop: f.sfx.loop } }
     case "voice": {
+      if (kit && f.voice.character) return { tool, input: { text: f.voice.text.trim(), character: f.voice.character } }
       const input: Record<string, unknown> = { text: f.voice.text.trim(), provider: f.voice.provider }
       if (f.voice.voice) input.voice = f.voice.voice
       return { tool, input }
@@ -460,12 +497,15 @@ function Made({
   onViewer,
   onAssets,
   note,
+  pick,
 }: {
   a: Asset
   big: boolean
   onViewer: () => void
   onAssets: () => void
   note?: string
+  /** Offered after a run under a Kit: whether this one is picked. */
+  pick?: { checked: boolean; onChange: (v: boolean) => void }
 }) {
   let body: ReactNode
   if (!a.file_available) {
@@ -505,6 +545,7 @@ function Made({
         <Text variant="meta" tone="muted" className="min-w-0 flex-1 truncate">
           {a.id} · {facts.join(" · ")}
         </Text>
+        {pick && <Toggle label="Pick" checked={pick.checked} onChange={pick.onChange} />}
         <Button size="xs" variant="outline" onClick={onViewer} disabled={!a.file_available}>
           <Icon name="scan-search" />
           Open in Viewer
@@ -521,6 +562,69 @@ function Made({
         </Text>
       )}
     </figure>
+  )
+}
+
+/**
+ * The person's pick among the images one run made under a Kit: which, and why (required).
+ * POST /api/m/media/kit_pick records it with one design_kit_pick, by the signed-in person.
+ * Providers were shown with each image, so the pick is not blind.
+ */
+function PickPanel({
+  callId,
+  kit,
+  shown,
+  picked,
+  context,
+}: {
+  callId: string
+  kit: string
+  shown: string[]
+  picked: string[]
+  context: { identity?: string; variant?: string }
+}) {
+  const [reason, setReason] = useState("")
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState("")
+  const [done, setDone] = useState(false)
+  useEffect(() => {
+    setReason("")
+    setNote("")
+    setDone(false)
+  }, [callId])
+  const record = async () => {
+    setBusy(true)
+    setNote("")
+    try {
+      await call("POST", "/api/m/media/kit_pick", { call_id: callId, shown, picked, reason: reason.trim(), blind: false, ...context })
+      setDone(true)
+      setNote(`Recorded in ${kit}'s taste log.`)
+    } catch (e) {
+      setNote(message(e))
+    }
+    setBusy(false)
+  }
+  return (
+    <section className="flex flex-col gap-1.5" aria-label="Your pick">
+      <SectionLabel>Your pick</SectionLabel>
+      <Text variant="meta" tone="muted">
+        {picked.length === 0
+          ? `Switch on Pick for the one you would keep, then say why. It goes to ${kit}'s taste log.`
+          : `Picked ${picked.length} of ${shown.length} for ${kit}. Say why.`}
+      </Text>
+      <Textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Why this one" aria-label="Why you picked it" disabled={done} />
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="outline" onClick={() => void record()} disabled={busy || done || picked.length === 0 || !reason.trim()}>
+          {busy ? <Spinner /> : <Icon name="check" />}
+          Record pick
+        </Button>
+        {note && (
+          <Text variant="meta" tone="muted" role="status">
+            {note}
+          </Text>
+        )}
+      </div>
+    </section>
   )
 }
 
@@ -564,6 +668,11 @@ function Studio({ win, desk, api }: ViewProps) {
   const [projects, setProjects] = useState<ProjectList | null>(null)
   const [projectNote, setProjectNote] = useState("")
   const [tagsText, setTagsText] = useState("")
+  // The current project's media Kit (null: none, or not read; kitNote says why).
+  const [kit, setKit] = useState<KitInfo | null>(null)
+  const [kitNote, setKitNote] = useState("")
+  // The images picked on the stage, for the Kit's taste log.
+  const [picked, setPicked] = useState<string[]>([])
 
   const root = useRef<HTMLDivElement>(null)
   const width = useWidth(root)
@@ -628,9 +737,9 @@ function Studio({ win, desk, api }: ViewProps) {
   }, [api, mode, vp, voices])
 
   // The request as it stands, and its estimate ~400 ms after the last change.
-  const request = useMemo(() => requestOf(mode, forms), [mode, forms])
+  const request = useMemo(() => requestOf(mode, forms, kit), [mode, forms, kit])
   const key = JSON.stringify(request)
-  const ready = mode !== "image" || Boolean(forms.image.provider)
+  const ready = mode !== "image" || Boolean(forms.image.provider) || (kit !== null && forms.image.kitDefaults)
   useEffect(() => {
     if (!ready) return
     let live = true
@@ -667,6 +776,42 @@ function Studio({ win, desk, api }: ViewProps) {
     )
   }
   const projectName = (slug?: string) => projects?.projects.find((p) => p.slug === slug)?.name ?? slug ?? ""
+
+  // The current project's Kit, read when it changes. A Kit that cannot be read is said; the
+  // estimate (and a run) then refuse with the reason, as the media module does.
+  const kitSlug = projects?.projects.find((p) => p.slug === projects.current)?.kit ?? ""
+  useEffect(() => {
+    if (!kitSlug) {
+      setKit(null)
+      setKitNote("")
+      return
+    }
+    let live = true
+    call<KitInfo>("GET", `/api/m/media/kit?slug=${enc(kitSlug)}`).then(
+      (k) => {
+        if (!live) return
+        setKit(k)
+        setKitNote("")
+        setForms((f) => ({
+          ...f,
+          image: {
+            ...f.image,
+            identity: k.identities.some((i) => i.id === f.image.identity) ? f.image.identity : "",
+            variant: k.variants.includes(f.image.variant) ? f.image.variant : "",
+          },
+          voice: { ...f.voice, character: k.voice_cast.some((v) => v.id === f.voice.character) ? f.voice.character : "" },
+        }))
+      },
+      (e) => {
+        if (!live) return
+        setKit(null)
+        setKitNote(`The Kit ${kitSlug} could not be read: ${message(e)}`)
+      },
+    )
+    return () => {
+      live = false
+    }
+  }, [kitSlug])
   const tagList = tagsText
     .split(",")
     .map((t) => t.trim())
@@ -718,6 +863,7 @@ function Studio({ win, desk, api }: ViewProps) {
     const made = MODES.find((m) => m.tool === req.tool) ?? MODES[0]
     const suite = made.suite
     const base: Stage = { request: req, from: "run", mode: made.id }
+    setPicked([])
     setStage({ ...base, busy: true, started: Date.now() })
     setNow(Date.now())
     try {
@@ -774,10 +920,53 @@ function Studio({ win, desk, api }: ViewProps) {
   if (mode === "image") {
     const s = forms.image
     const shape = IMAGE[s.provider] ?? {}
-    const prov = imageProviders.find((p) => p.id === s.provider)
-    about = [shape.note, prov?.cost_model].filter(Boolean).join(" Cost: ")
+    // With the Kit's defaults on, the Kit names the provider (the estimate says which).
+    const kitOn = kit !== null && s.kitDefaults
+    const defaults = kit?.image_defaults ?? {}
+    const prov = imageProviders.find((p) => p.id === (kitOn ? String(defaults.provider ?? "") : s.provider))
+    about = kitOn
+      ? `The Kit's image defaults: ${
+          ["provider", "model", "size", "quality"]
+            .filter((k) => defaults[k] !== undefined && defaults[k] !== "")
+            .map((k) => String(defaults[k]))
+            .join(" · ") || "none, so Studio's"
+        }.`
+      : [shape.note, prov?.cost_model].filter(Boolean).join(" Cost: ")
+    const kitPickers = kit && (
+      <>
+        <Badge size="xs" variant="outline" title={kit.title}>
+          Kit {kit.ref}
+        </Badge>
+        {kit.identities.length > 0 && (
+          <Picker
+            label="Identity"
+            value={s.identity || "_none"}
+            onChange={(v) => set("image", { identity: v === "_none" ? "" : v })}
+            items={[
+              { value: "_none", label: "None" },
+              ...kit.identities.map((i) => ({ value: i.id, label: i.id, detail: [i.kind, i.title].filter(Boolean).join(" · ") || undefined })),
+            ]}
+          />
+        )}
+        {kit.variants.length > 0 && (
+          <Picker
+            label="Variant"
+            value={s.variant || "_default"}
+            onChange={(v) => set("image", { variant: v === "_default" ? "" : v })}
+            items={[
+              { value: "_default", label: kit.default_variant ? `Default (${kit.default_variant})` : "Default" },
+              ...kit.variants.map((v) => ({ value: v, label: v })),
+            ]}
+          />
+        )}
+        <Toggle label="Kit defaults" checked={s.kitDefaults} onChange={(v) => set("image", { kitDefaults: v })} />
+      </>
+    )
     pickers = (
       <>
+        {kitPickers}
+        {!kitOn && (
+          <>
         <Picker
           label="Provider"
           value={s.provider}
@@ -814,6 +1003,8 @@ function Studio({ win, desk, api }: ViewProps) {
         {shape.output && (
           <Picker label="Output" value={s.output} onChange={(v) => set("image", { output: v })} items={["vector", "raster"].map((z) => ({ value: z, label: z }))} />
         )}
+          </>
+        )}
         <span className="flex items-center gap-1.5">
           <Text variant="label" tone="muted">
             Images
@@ -829,7 +1020,7 @@ function Studio({ win, desk, api }: ViewProps) {
         {prov?.transparency && <Toggle label="Transparent" checked={s.transparent} onChange={(v) => set("image", { transparent: v })} />}
       </>
     )
-    if (s.provider === "openrouter" && modelsError) about = `${about} Models could not be read: ${modelsError}`
+    if (!kitOn && s.provider === "openrouter" && modelsError) about = `${about} Models could not be read: ${modelsError}`
   } else if (mode === "sfx") {
     const s = forms.sfx
     about = options?.sfx[0] ? `ElevenLabs sound effects (${options.sfx[0].note ?? "0.5-30 s"}). Be specific: material, size, distance, tail.` : ""
@@ -843,24 +1034,44 @@ function Studio({ win, desk, api }: ViewProps) {
     const s = forms.voice
     const provs = options?.voice.length ? options.voice : VOICE_FALLBACK.map((id) => ({ id }) as AudioProvider)
     const vs = voices[s.provider]
-    about = `${s.provider}: ${provs.find((p) => p.id === s.provider)?.cost ?? "cost unknown"}`
-    if (vs?.error) about = `${about} Voices could not be read: ${vs.error}`
+    const cast = kit && s.character ? kit.voice_cast.find((v) => v.id === s.character) : undefined
+    about = cast
+      ? `The Kit's voice for ${cast.id}: ${[cast.provider, cast.voice, cast.model].filter(Boolean).join(" · ")}.`
+      : `${s.provider}: ${provs.find((p) => p.id === s.provider)?.cost ?? "cost unknown"}`
+    if (!cast && vs?.error) about = `${about} Voices could not be read: ${vs.error}`
     pickers = (
       <>
-        <Picker
-          label="Provider"
-          value={s.provider}
-          onChange={(v) => set("voice", { provider: v, voice: "" })}
-          items={provs.map((p) => ({ value: p.id, label: p.id, detail: p.cost }))}
-        />
-        <Picker
-          label="Voice"
-          value={s.voice || "_default"}
-          onChange={(v) => set("voice", { voice: v === "_default" ? "" : v })}
-          items={[{ value: "_default", label: "Default" }, ...(vs?.voices ?? []).map((v) => ({ value: v.id, label: v.name, detail: v.detail }))]}
-          wide
-          disabled={!vs}
-        />
+        {kit && kit.voice_cast.length > 0 && (
+          <>
+            <Badge size="xs" variant="outline" title={kit.title}>
+              Kit {kit.ref}
+            </Badge>
+            <Picker
+              label="Character"
+              value={s.character || "_none"}
+              onChange={(v) => set("voice", { character: v === "_none" ? "" : v })}
+              items={[{ value: "_none", label: "None" }, ...kit.voice_cast.map((v) => ({ value: v.id, label: v.id, detail: `${v.provider} · ${v.voice}` }))]}
+            />
+          </>
+        )}
+        {!cast && (
+          <>
+            <Picker
+              label="Provider"
+              value={s.provider}
+              onChange={(v) => set("voice", { provider: v, voice: "" })}
+              items={provs.map((p) => ({ value: p.id, label: p.id, detail: p.cost }))}
+            />
+            <Picker
+              label="Voice"
+              value={s.voice || "_default"}
+              onChange={(v) => set("voice", { voice: v === "_default" ? "" : v })}
+              items={[{ value: "_default", label: "Default" }, ...(vs?.voices ?? []).map((v) => ({ value: v.id, label: v.name, detail: v.detail }))]}
+              wide
+              disabled={!vs}
+            />
+          </>
+        )}
       </>
     )
   } else {
@@ -930,6 +1141,11 @@ function Studio({ win, desk, api }: ViewProps) {
       {about && (
         <Text variant="meta" tone="muted">
           {about}
+        </Text>
+      )}
+      {kitNote && (
+        <Text variant="meta" tone="muted" role="status">
+          {kitNote}
         </Text>
       )}
       {(optionsError || suiteError) && (
@@ -1020,6 +1236,8 @@ function Studio({ win, desk, api }: ViewProps) {
     )
   } else if (stage.adding || stage.assets || stage.loadError || stage.from === "recent" || stage.from === "args") {
     const assets = stage.assets ?? []
+    // Two or more images from one run under a Kit: the person may record a pick.
+    const pickable = stage.from === "run" && Boolean(stage.result?.kit) && stage.result?.status === "done" && assets.length >= 2 && assets.every((a) => isImage(a))
     stageBody = (
       <div className="flex flex-col gap-3 p-3">
         {assets.length === 0 && !stage.loadError && (
@@ -1030,9 +1248,33 @@ function Studio({ win, desk, api }: ViewProps) {
         )}
         <div className={assets.length > 1 && wide ? "grid grid-cols-2 gap-4" : "flex flex-col gap-4"}>
           {assets.map((a) => (
-            <Made key={a.id} a={a} big={assets.length === 1} onViewer={() => viewer(a)} onAssets={() => showInAssets(a)} note={notes[a.id]} />
+            <Made
+              key={a.id}
+              a={a}
+              big={assets.length === 1}
+              onViewer={() => viewer(a)}
+              onAssets={() => showInAssets(a)}
+              note={notes[a.id]}
+              pick={
+                pickable
+                  ? { checked: picked.includes(a.id), onChange: (v) => setPicked((p) => (v ? [...p.filter((x) => x !== a.id), a.id] : p.filter((x) => x !== a.id))) }
+                  : undefined
+              }
+            />
           ))}
         </div>
+        {pickable && stage.result?.kit && (
+          <PickPanel
+            callId={stage.result.call_id}
+            kit={stage.result.kit}
+            shown={assets.map((a) => a.id)}
+            picked={assets.map((a) => a.id).filter((id) => picked.includes(id))}
+            context={{
+              identity: typeof stage.request?.input.identity === "string" ? stage.request.input.identity : undefined,
+              variant: typeof stage.request?.input.variant === "string" ? stage.request.input.variant : undefined,
+            }}
+          />
+        )}
         {stage.loadError && (
           <Text variant="meta" tone="muted">
             {stage.loadError}

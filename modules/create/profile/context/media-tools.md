@@ -12,6 +12,8 @@ All paid generation in Studio goes through these tools (modules/media). Inputs u
 | `media_music` | music (audio_music) | `prompt`, `provider` (`elevenlabs` or `lyria`), `seconds`, `vocals`, `model` |
 | `media_spend` | nothing: today's spend, the limits, spend by provider, recent calls | `limit` |
 
+`media_image_generate`, `media_image_edit` (op `edit`) and `media_voice` use the project's media Kit (its style bible in the design suite) when it has one: `projects_get` shows it as `kit_info`. Name `identity`, `variant` and `framing` (images) or `character` (voice) from it. The Kit's image defaults or the character's cast voice fill the provider, model, size and voice you leave out, and the estimate prices them. Pass `kit` to use another Kit, or `"none"` for no Kit. Only the owner records picks among candidates, at the page; you never pick.
+
 Every generation tool also takes `timeout_seconds` (how long to wait for the owner's answer on an approval card; 600 by default) and `wait_seconds` (how long to wait for the suite's job; 300 by default).
 
 ## Defaults when a field is left out

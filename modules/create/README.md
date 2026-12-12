@@ -45,6 +45,19 @@ input (`project`, `""` for None, and `tags`), so the call is recorded under what
 window or the agent switches the current project meanwhile; **Again** repeats with the ones it was made with. Each
 recent creation shows its project. Without a projects module the picker is not shown and calls carry no project.
 
+**The project's Kit.** When the project in the header has a media Kit, the page reads it (media's
+`GET /api/m/media/kit?slug=`). Image mode then shows `Kit <slug>@<n>` and offers an **Identity** and a **Variant**
+from the Kit, sent as `identity` and `variant`. **Kit defaults** is on by default: provider, model, size and quality
+are left out, so the media module fills them from the Kit's `image_defaults`. The estimate line prices that provider,
+and the text under the pickers names it. With it off, the usual pickers come back and their values win. Voice mode
+offers a **Character** from the Kit's cast. With one chosen, `character` is sent instead of provider and voice. A
+Kit that cannot be read is said under the prompt. The estimate and the run then refuse with the reason, as media does.
+
+**Your pick.** After a run of two or more images under a Kit, each image has a **Pick** switch. The page asks why
+(required), and **Record pick** posts `{call_id, shown, picked, reason, blind: false, identity, variant}` to media's
+`POST /api/m/media/kit_pick`. The media module records it in the Kit's taste log with one `design_kit_pick`, by the
+signed-in person. It is not blind, because the page shows each image's provider. No agent can make a pick.
+
 Opening the view with `args.asset = "<suite>/<id>"` shows that asset on the stage. The window reports
 `ref: create:<mode>` and, as `selection`, the assets it shows.
 

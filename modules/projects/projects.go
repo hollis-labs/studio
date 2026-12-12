@@ -93,9 +93,12 @@ type Brief struct {
 	Slug string   `json:"slug"`
 	Name string   `json:"name"`
 	Tags []string `json:"tags"`
+	// Kit is the project's media Kit slug ("" for none): the media module's image and voice
+	// calls under the project use it.
+	Kit string `json:"kit"`
 }
 
-func briefOf(p Project) Brief { return Brief{Slug: p.Slug, Name: p.Name, Tags: p.Tags} }
+func briefOf(p Project) Brief { return Brief{Slug: p.Slug, Name: p.Name, Tags: p.Tags, Kit: p.Kit} }
 
 func str(args map[string]any, k string) string {
 	s, _ := args[k].(string)
@@ -153,7 +156,7 @@ func (m *mod) commands() []module.Command {
 				if err != nil {
 					return nil, err
 				}
-				return map[string]any{"found": true, "slug": p.Slug, "name": p.Name, "tags": p.Tags, "status": p.Status}, nil
+				return map[string]any{"found": true, "slug": p.Slug, "name": p.Name, "tags": p.Tags, "status": p.Status, "kit": p.Kit}, nil
 			},
 		},
 		{
@@ -243,8 +246,12 @@ func (m *mod) around(ctx context.Context, _ module.Host) (string, error) {
 		if len(b.Tags) > 0 {
 			tags = "tags " + strings.Join(b.Tags, ", ")
 		}
-		return fmt.Sprintf("Current project: %s (%s:%s; %s). media_* calls are recorded under it and its tags unless you pass project; say it when you generate.",
-			b.Name, refKind, b.Slug, tags), nil
+		kit := ""
+		if b.Kit != "" {
+			kit = fmt.Sprintf(" Its media Kit is %s: image and voice calls use it (projects_get names its identities, variants and voices).", b.Kit)
+		}
+		return fmt.Sprintf("Current project: %s (%s:%s; %s). media_* calls are recorded under it and its tags unless you pass project; say it when you generate.%s",
+			b.Name, refKind, b.Slug, tags, kit), nil
 	}
 	ps, err := m.st.list(ctx)
 	if err != nil {
@@ -367,6 +374,10 @@ type Detail struct {
 	Assets    []AssetItem `json:"assets"`
 	Spend     *Spend      `json:"spend"` // nil: the ledger could not be read
 	SpendNote string      `json:"spend_note,omitempty"`
+	// KitInfo is the project's Kit as the design suite has it now (nil: no Kit, or it could
+	// not be read, and KitNote says why).
+	KitInfo *KitInfo `json:"kit_info,omitempty"`
+	KitNote string   `json:"kit_note,omitempty"`
 }
 
 func (m *mod) detail(ctx context.Context, slug string) (Detail, error) {
@@ -394,6 +405,13 @@ func (m *mod) detail(ctx context.Context, slug string) (Detail, error) {
 		d.SpendNote = "The media ledger could not be read: spend and the assets made under the project are not shown."
 	}
 	d.Assets = mergeAssets(made, assigned)
+	if p.Kit != "" {
+		if k, err := m.kitInfo(ctx, p.Kit); err != nil {
+			d.KitNote = fmt.Sprintf("The Kit %s could not be read from the design suite: %v", p.Kit, err)
+		} else {
+			d.KitInfo = k
+		}
+	}
 	return d, nil
 }
 
@@ -466,13 +484,21 @@ func (m *mod) routes(h module.Host) {
 		if !decode(w, r, &c) {
 			return
 		}
-		p, err := m.st.update(r.Context(), r.PathValue("slug"), c, m.now())
+		p, err := m.update(r.Context(), r.PathValue("slug"), c)
 		if err != nil {
 			writeErr(w, err)
 			return
 		}
 		m.changed(p.Slug, "updated")
 		writeJSON(w, http.StatusOK, p)
+	}))
+	h.Handle("GET /kits", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ks, err := m.kits(r.Context())
+		if err != nil {
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": "the design suite's Kits could not be listed: " + err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"kits": ks})
 	}))
 	h.Handle("GET /current", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, err := m.currentBrief(r.Context())

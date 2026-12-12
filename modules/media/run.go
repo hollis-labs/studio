@@ -77,14 +77,16 @@ type Quote struct {
 	// Missing names the inputs the tool requires that the input lacks: the estimate stands,
 	// but the call itself would be refused.
 	Missing []string `json:"missing,omitempty"`
-	Line    string   `json:"line"`
+	// Kit is the media Kit the call would be pinned to (slug@n), "" for none.
+	Kit  string `json:"kit,omitempty"`
+	Line string `json:"line"`
 }
 
 // estimateRoute is POST /estimate {tool, input}: the pre-call estimate of one generation tool,
 // by the very plan the tool runs before its gate (spec.plan, the same narrowing of the input),
 // with the day's spend, the limits and whether the gate would ask. It never calls the suite's
-// generation tool, records nothing in the ledger and shows no card. The only suite call it can
-// make is the free read the plan itself makes (design_models, for openrouter).
+// generation tool, records nothing in the ledger and shows no card. The only suite calls it can
+// make are free reads: the Kit (design_kit_get) and the plan's own (design_models, for openrouter).
 func (m *mod) estimateRoute(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Tool  string          `json:"tool"`
@@ -124,22 +126,17 @@ func (m *mod) estimateRoute(w http.ResponseWriter, r *http.Request) {
 
 // quote is the estimate and the gate's verdict for one call, as generate would reach them.
 func (m *mod) quote(ctx context.Context, sp spec, in map[string]any) (Quote, error) {
-	args := map[string]any{}
-	for _, k := range sp.pass {
-		if v, ok := in[k]; ok && v != nil {
-			args[k] = v
-		}
-	}
 	var missing []string
 	for _, k := range sp.required {
 		if str(in, k) == "" {
 			missing = append(missing, k)
 		}
 	}
-	p, err := sp.plan(ctx, args)
+	pr, err := m.prepare(ctx, sp, in)
 	if err != nil {
 		return Quote{}, err
 	}
+	p := pr.plan
 	day, from, to, _ := m.today()
 	perCall, daily := m.limits()
 	spend, err := m.st.spend(ctx, from, to)
@@ -148,7 +145,7 @@ func (m *mod) quote(ctx context.Context, sp spec, in map[string]any) (Quote, err
 	}
 	over := overLimits(p.est.USD, spend, perCall, daily)
 	line := fmt.Sprintf("Estimated %s · today %s of %s", money(p.est.USD), money(spend), money(daily))
-	return Quote{Tool: sp.name, SuiteTool: sp.suiteTool, Provider: p.provider, Model: p.model, Summary: p.summary,
+	return Quote{Tool: sp.name, SuiteTool: sp.suiteTool, Provider: p.provider, Model: p.model, Summary: p.summary, Kit: pr.kit,
 		EstimateUSD: p.est.USD, Basis: p.est.Basis, SpendTodayUSD: round4(spend), PerCallLimitUSD: perCall, DailyLimitUSD: daily,
 		RemainingUSD: round4(max(0, daily-spend)), Day: day, WouldAsk: over != "", Why: over, Missing: missing, Line: line}, nil
 }
