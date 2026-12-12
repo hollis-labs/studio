@@ -21,12 +21,12 @@ func (r *rig) withProjects(current *projectInfo, known ...projectInfo) {
 		if current == nil {
 			return map[string]any{}, nil
 		}
-		return map[string]any{"slug": current.Slug, "name": current.Name, "tags": current.Tags}, nil
+		return map[string]any{"slug": current.Slug, "name": current.Name, "tags": current.Tags, "kit": current.Kit}, nil
 	})
 	r.h.OnCommand("projects.get", func(_ context.Context, args map[string]any) (any, error) {
 		for _, p := range append(known, derefOr(current)...) {
 			if p.Slug == args["slug"] {
-				return map[string]any{"found": true, "slug": p.Slug, "name": p.Name, "tags": p.Tags, "status": "active"}, nil
+				return map[string]any{"found": true, "slug": p.Slug, "name": p.Name, "tags": p.Tags, "kit": p.Kit, "status": "active"}, nil
 			}
 		}
 		return map[string]any{"found": false}, nil
@@ -317,19 +317,21 @@ func TestMigrationKeepsOldRows(t *testing.T) {
 		VALUES ('mc_old', '2026-11-29T10:00:00.000Z', '2026-11-29', 'design', 'design_generate', 'done', 0.5, '["ast_x"]', '2026-11-29T10:00:00.000Z')`); err != nil {
 		t.Fatal(err)
 	}
-	up, err := fs.ReadFile(migrations, "migrations/0002_project_tags.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(string(up)); err != nil {
-		t.Fatal(err)
+	for _, f := range []string{"migrations/0002_project_tags.sql", "migrations/0003_kit.sql"} {
+		up, err := fs.ReadFile(migrations, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(string(up)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	st := &store{db: db}
 	rows, err := st.recent(context.Background(), 10, match{})
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("%+v %v", rows, err)
 	}
-	if c := rows[0]; c.ID != "mc_old" || c.Project != "" || len(c.Tags) != 0 || c.Tags == nil || *c.ActualUSD != 0.5 || c.AssetIDs[0] != "ast_x" {
+	if c := rows[0]; c.ID != "mc_old" || c.Project != "" || c.Kit != "" || len(c.Tags) != 0 || c.Tags == nil || *c.ActualUSD != 0.5 || c.AssetIDs[0] != "ast_x" {
 		t.Fatalf("old row: %+v", c)
 	}
 	g, err := st.byProject(context.Background(), match{})

@@ -13,10 +13,14 @@ import (
 type project struct {
 	Slug, Name string
 	Tags       []string
+	// Kit is the project's media Kit slug ("" for none): the Kit its image and voice calls use.
+	Kit string
+	// kit is the ref the call was pinned to, for the result.
+	kit string
 }
 
 func (p project) into(r *Result) {
-	r.Project, r.ProjectName = p.Slug, p.Name
+	r.Project, r.ProjectName, r.Kit = p.Slug, p.Name, p.kit
 	if len(p.Tags) > 0 {
 		r.Tags = p.Tags
 	}
@@ -30,6 +34,7 @@ type projectInfo struct {
 	Slug  string   `json:"slug"`
 	Name  string   `json:"name"`
 	Tags  []string `json:"tags"`
+	Kit   string   `json:"kit"`
 	Found *bool    `json:"found"`
 }
 
@@ -71,11 +76,11 @@ func (m *mod) projectOf(ctx context.Context, in map[string]any) (project, error)
 				return p, fmt.Errorf("there is no project %q (projects_list names them; pass project \"\" for none). Nothing was run", slug)
 			default:
 				p.Name = or(info.Name, slug)
-				p.Tags = info.Tags
+				p.Tags, p.Kit = info.Tags, info.Kit
 			}
 		}
 	} else if info, err := m.askProjects(ctx, "projects.current", nil); err == nil && info.Slug != "" {
-		p = project{Slug: info.Slug, Name: or(info.Name, info.Slug), Tags: info.Tags}
+		p = project{Slug: info.Slug, Name: or(info.Name, info.Slug), Tags: info.Tags, Kit: info.Kit}
 	}
 	p.Tags = union(p.Tags, explicit)
 	return p, nil

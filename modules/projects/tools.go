@@ -42,7 +42,7 @@ func (m *mod) tools() []module.Tool {
 		},
 		{
 			Name: "projects_get", Level: module.LevelRead,
-			Description: "One project whole: description, tags, whether it is current, its related links (references to Tesseract records, Align proposals, notes, other projects), " +
+			Description: "One project whole: description, tags, its media Kit (kit_info: the current version and the identity, variant and voice ids image and voice calls can name), whether it is current, its related links (references to Tesseract records, Align proposals, notes, other projects), " +
 				"its assets (made under it by media_* calls, or assigned) and its spend (today, 7 days, all time, by provider and by tag).",
 			Input: raw(`{"type":"object","required":["slug"],"properties":{"slug":{"type":"string"}}}`),
 			Run: func(ctx context.Context, _ module.Host, in json.RawMessage) (any, error) {
@@ -82,11 +82,12 @@ func (m *mod) tools() []module.Tool {
 		},
 		{
 			Name: "projects_update", Level: module.LevelWrite,
-			Description: "Change a project: name, description, tags (tags replaces them all; add_tags and remove_tags change some) or status (active, archived; an archived project stops being current). " +
-				"Calls already made keep the tags they were recorded with.",
+			Description: "Change a project: name, description, tags (tags replaces them all; add_tags and remove_tags change some), status (active, archived; an archived project stops being current) " +
+				"or kit (the slug of a media Kit in the design suite, checked against its Kits; \"\" clears it). Calls already made keep the tags they were recorded with.",
 			Input: raw(`{"type":"object","required":["slug"],"properties":{"slug":{"type":"string"},"name":{"type":"string"},"description":{"type":"string"},` +
 				`"tags":{"type":"array","items":{"type":"string"}},"add_tags":{"type":"array","items":{"type":"string"}},"remove_tags":{"type":"array","items":{"type":"string"}},` +
-				`"status":{"type":"string","enum":["active","archived"]}}}`),
+				`"status":{"type":"string","enum":["active","archived"]},` +
+				`"kit":{"type":"string","description":"The media Kit (the project's style bible in the design suite) its image and voice calls use: a slug design_kit_list names. \"\" clears it. Studio does not edit Kits."}}}`),
 			Describe: func(in json.RawMessage) string {
 				var a struct{ Slug string }
 				_ = json.Unmarshal(in, &a)
@@ -100,7 +101,7 @@ func (m *mod) tools() []module.Tool {
 				if err := decodeIn(in, &a); err != nil {
 					return nil, err
 				}
-				p, err := m.st.update(ctx, strings.ToLower(strings.TrimSpace(a.Slug)), a.Patch, m.now())
+				p, err := m.update(ctx, strings.ToLower(strings.TrimSpace(a.Slug)), a.Patch)
 				if err != nil {
 					return nil, err
 				}

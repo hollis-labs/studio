@@ -37,6 +37,8 @@ interface Project {
   name: string
   description: string
   tags: string[]
+  /** The media Kit's slug ("" for none). */
+  kit: string
   status: "active" | "archived"
   created_at: string
   updated_at: string
@@ -89,6 +91,30 @@ interface Spend extends Totals {
   by_tag: { key: string; calls: number; usd: number }[]
 }
 
+/** The project's Kit as the design suite has it now (media.kit_get): shown, never stored. */
+interface KitInfo {
+  ref: string
+  slug: string
+  version: number
+  title: string
+  archived: boolean
+  versions: number[]
+  identities: { id: string; kind?: string; title?: string }[]
+  variants: string[]
+  default_variant?: string
+  framing: string[]
+  voice_cast: { id: string; provider: string; voice: string; model?: string }[]
+}
+
+/** A Kit as the design suite lists it (GET kits). */
+interface KitEntry {
+  slug: string
+  version?: number
+  title?: string
+  archived?: boolean
+  error?: string
+}
+
 interface Detail extends Project {
   current: boolean
   ref: string
@@ -96,6 +122,8 @@ interface Detail extends Project {
   assets: AssetItem[]
   spend: Spend | null
   spend_note?: string
+  kit_info?: KitInfo
+  kit_note?: string
 }
 
 /** The assets module's GET /asset/{suite}/{id}, as far as this page reads it. */
@@ -389,6 +417,119 @@ function AssetTile({ a, onOpen }: { a: AssetItem; onOpen: () => void }) {
   )
 }
 
+const NO_KIT = "_none"
+
+/** Ids as a quiet list of badges, or a dash. */
+function Ids({ ids }: { ids: string[] }) {
+  if (ids.length === 0) return <Text tone="muted">none</Text>
+  return (
+    <span className="inline-flex min-w-0 flex-wrap gap-1">
+      {ids.map((id) => (
+        <Badge key={id} size="xs" variant="outline">
+          {id}
+        </Badge>
+      ))}
+    </span>
+  )
+}
+
+/**
+ * The project's media Kit, read-only (the design suite owns it; Studio does not edit Kits), and
+ * the field that points the project at one or clears it. The server checks the slug against the
+ * design suite's Kits.
+ */
+function KitSection({ d, busy, onSet, api }: { d: Detail; busy: boolean; onSet: (kit: string) => void; api: ViewProps["api"] }) {
+  const [kits, setKits] = useState<KitEntry[] | null>(null)
+  const [kitsError, setKitsError] = useState("")
+  useEffect(() => {
+    let live = true
+    api.get<{ kits: KitEntry[] }>("kits").then(
+      (r) => {
+        if (!live) return
+        setKits(r.kits)
+        setKitsError("")
+      },
+      (e) => live && setKitsError(message(e)),
+    )
+    return () => {
+      live = false
+    }
+  }, [api, d.slug])
+  const k = d.kit_info
+  const usable = (kits ?? []).filter((x) => !x.archived && !x.error)
+  const options = [
+    { value: NO_KIT, label: "No Kit" },
+    ...usable.map((x) => ({ value: x.slug, label: x.title ? `${x.slug} · ${x.title}` : x.slug })),
+    ...(d.kit && !usable.some((x) => x.slug === d.kit) ? [{ value: d.kit, label: d.kit }] : []),
+  ]
+  return (
+    <section className="flex flex-col gap-2" aria-label="Kit">
+      <SectionLabel>Kit</SectionLabel>
+      {d.kit && k ? (
+        <div className="flex min-w-0 flex-col gap-1.5" data-kit={k.slug} data-kit-version={k.version}>
+          <KeyValueStrip
+            density="compact"
+            items={[
+              { id: "slug", label: "Kit", value: <Identifier>{k.slug}</Identifier> },
+              { id: "version", label: "Version", value: `v${k.version}${k.versions.length > 1 ? ` of ${k.versions.length}` : ""}` },
+              { id: "title", label: "Title", value: k.title || "untitled" },
+            ]}
+          />
+          <KeyValueStrip
+            density="compact"
+            items={[
+              { id: "identities", label: "Identities", value: <Ids ids={k.identities.map((i) => i.id)} /> },
+              { id: "variants", label: "Variants", value: <Ids ids={k.variants} /> },
+              { id: "voices", label: "Voices", value: <Ids ids={k.voice_cast.map((v) => v.id)} /> },
+            ]}
+          />
+        </div>
+      ) : d.kit ? (
+        <Text variant="meta" tone="muted" role="status">
+          {d.kit}: {d.kit_note ?? "not read"}
+        </Text>
+      ) : (
+        <Text variant="meta" tone="muted">
+          No Kit. Point the project at one of the design suite's Kits and its image and voice calls use it.
+        </Text>
+      )}
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <Label className="shrink-0">Use Kit</Label>
+        {kits ? (
+          <Select value={d.kit || NO_KIT} onValueChange={(v) => onSet(v === NO_KIT || v == null ? "" : String(v))} items={options}>
+            <SelectTrigger size="sm" aria-label="Kit" className="max-w-64 min-w-32" disabled={busy}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {options.map((o) => (
+                <SelectItem key={o.value} value={o.value}>
+                  {o.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ) : kitsError ? (
+          <>
+            <Text variant="meta" tone="muted" className="min-w-0 flex-1">
+              The design suite's Kits could not be listed: {kitsError}
+            </Text>
+            {d.kit && (
+              <Button size="xs" variant="outline" disabled={busy} onClick={() => onSet("")}>
+                Clear
+              </Button>
+            )}
+          </>
+        ) : (
+          <Spinner />
+        )}
+      </div>
+      <Text variant="meta" tone="muted">
+        Kits are made and versioned in the design suite. Each call pins the version current then.
+      </Text>
+    </section>
+  )
+}
+
 function DetailPane({
   d,
   known,
@@ -510,6 +651,8 @@ function DetailPane({
               New calls carry the tags; calls already made keep the ones they were recorded with.
             </Text>
           </section>
+
+          <KitSection d={d} busy={busy} api={api} onSet={(kit) => void update({ kit }, kit ? `Kit set to ${kit}.` : "Kit cleared.")} />
 
           <section className="flex flex-col gap-2">
             <SectionLabel>Spend</SectionLabel>

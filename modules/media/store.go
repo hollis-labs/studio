@@ -51,6 +51,8 @@ type Call struct {
 	// project's tags and the call's own, as they were at the time of the call.
 	Project string   `json:"project"`
 	Tags    []string `json:"tags"`
+	// Kit is the media Kit ref the call was pinned to (slug@n), "" for none.
+	Kit string `json:"kit,omitempty"`
 	// CostIsEstimate: the cost this row counts is an estimate (no actual, or the suite's own
 	// figure is a table price).
 	CostIsEstimate bool `json:"cost_is_estimate"`
@@ -64,14 +66,14 @@ func newID() string {
 	return "mc_" + hex.EncodeToString(b[:])
 }
 
-const cols = `id, created_at, day, suite, tool, provider, model, summary, estimate_usd, actual_usd, cost_note, status, asset_ids, card_id, job_id, error, project, tags`
+const cols = `id, created_at, day, suite, tool, provider, model, summary, estimate_usd, actual_usd, cost_note, status, asset_ids, card_id, job_id, error, project, tags, kit`
 
 func scan(r interface{ Scan(...any) error }) (Call, error) {
 	var c Call
 	var actual sql.NullFloat64
 	var assets, tags string
 	if err := r.Scan(&c.ID, &c.CreatedAt, &c.Day, &c.Suite, &c.Tool, &c.Provider, &c.Model, &c.Summary, &c.EstimateUSD,
-		&actual, &c.CostNote, &c.Status, &assets, &c.CardID, &c.JobID, &c.Error, &c.Project, &tags); err != nil {
+		&actual, &c.CostNote, &c.Status, &assets, &c.CardID, &c.JobID, &c.Error, &c.Project, &tags, &c.Kit); err != nil {
 		return c, err
 	}
 	if actual.Valid {
@@ -103,9 +105,9 @@ func (s *store) insert(ctx context.Context, c Call, now time.Time) (Call, error)
 	}
 	assets, _ := json.Marshal(c.AssetIDs)
 	tags, _ := json.Marshal(c.Tags)
-	_, err := s.db.ExecContext(ctx, `INSERT INTO calls (`+cols+`, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+	_, err := s.db.ExecContext(ctx, `INSERT INTO calls (`+cols+`, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		c.ID, c.CreatedAt, c.Day, c.Suite, c.Tool, c.Provider, c.Model, c.Summary, c.EstimateUSD, nullable(c.ActualUSD),
-		c.CostNote, c.Status, string(assets), c.CardID, c.JobID, c.Error, c.Project, string(tags), c.CreatedAt)
+		c.CostNote, c.Status, string(assets), c.CardID, c.JobID, c.Error, c.Project, string(tags), c.Kit, c.CreatedAt)
 	c.CostIsEstimate = c.ActualUSD == nil || isEstimateNote(c.CostNote)
 	return c, err
 }

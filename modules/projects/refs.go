@@ -88,6 +88,9 @@ func entity(p Project, current bool) module.RefEntity {
 	if len(p.Tags) > 0 {
 		e.Fields = append(e.Fields, module.RefField{Label: "Tags", Value: strings.Join(p.Tags, ", ")})
 	}
+	if p.Kit != "" {
+		e.Fields = append(e.Fields, module.RefField{Label: "Kit", Value: p.Kit, Mono: true})
+	}
 	return e
 }
 
@@ -109,6 +112,11 @@ func body(d Detail) string {
 	}
 	if len(d.Tags) > 0 {
 		fmt.Fprintf(&b, "**Tags:** %s\n\n", strings.Join(d.Tags, ", "))
+	}
+	if d.KitInfo != nil {
+		fmt.Fprintf(&b, "**Kit:** %s (%s)\n\n", d.KitInfo.Ref, d.KitInfo.Title)
+	} else if d.Kit != "" {
+		fmt.Fprintf(&b, "**Kit:** %s\n\n", d.Kit)
 	}
 	if d.Spend != nil {
 		fmt.Fprintf(&b, "**Spend:** today %s, 7 days %s, all time %s (%d calls)\n\n", money(d.Spend.TodayUSD), money(d.Spend.WeekUSD), money(d.Spend.AllUSD), d.Spend.Calls)

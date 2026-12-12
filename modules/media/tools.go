@@ -29,6 +29,15 @@ const waitProps = `"timeout_seconds":{"type":"integer","description":"How long t
 const projectProps = `"project":{"type":"string","description":"The slug of the project the call is for (projects_list names them). Absent: the current project, if any. \"\" or \"none\": no project."},` +
 	`"tags":{"type":"array","items":{"type":"string"},"description":"Tags for the call (buckets such as sandbox, homebrew, game-dev), recorded with the project's own tags."},`
 
+// kitImageProps and kitVoiceProps are in the schemas of the tools that take a media Kit.
+const kitImageProps = `"kit":{"type":"string","description":"A media Kit (the project's style bible, design_kit_list names them): slug or slug@n. Absent: the project's Kit, if it has one. \"none\": no Kit. The Kit's image_defaults fill provider, model, size, quality and seed you leave out. media_image_edit: op edit only."},` +
+	`"identity":{"type":"string","description":"With a Kit: the identity id (a character, mascot, location or prop) whose block and reference images go with the prompt."},` +
+	`"variant":{"type":"string","description":"With a Kit: the style variant id (default: the Kit's default variant)."},` +
+	`"framing":{"type":"string","description":"With a Kit: the framing guide id (default: the guide whose aspect matches the size)."},`
+
+const kitVoiceProps = `"kit":{"type":"string","description":"A media Kit: slug or slug@n. Absent: the project's Kit, if it has one. \"none\": no Kit."},` +
+	`"character":{"type":"string","description":"With a Kit: the voice_cast id; its provider, voice, model and settings fill what you leave out."},`
+
 func raw(s string) json.RawMessage { return json.RawMessage(s) }
 
 // spec is one generation tool: which suite tool it calls, the arguments it passes through
@@ -37,6 +46,9 @@ type spec struct {
 	name, suite, suiteTool string
 	pass                   []string
 	required               []string
+	// kit is how the call uses a media Kit: kitImage, kitEdit (op edit only), kitVoice, or ""
+	// (the suite tool takes no kit: it is never sent).
+	kit string
 	// plan reads the input (already narrowed to pass) and returns the provider and model it
 	// names, a short summary of the request and the estimate. An error refuses the call.
 	plan func(ctx context.Context, in map[string]any) (plan, error)
@@ -81,7 +93,7 @@ func clip(s string, n int) string {
 
 func (m *mod) specs() []spec {
 	return []spec{
-		{name: "media_image_generate", suite: suiteDesign, suiteTool: "design_generate", required: []string{"prompt"},
+		{name: "media_image_generate", suite: suiteDesign, suiteTool: "design_generate", required: []string{"prompt"}, kit: kitImage,
 			pass: []string{"prompt", "provider", "model", "size", "transparent", "n", "style", "quality", "output", "seed"},
 			plan: func(ctx context.Context, in map[string]any) (plan, error) {
 				p := or(str(in, "provider"), "codex-imagegen")
@@ -90,7 +102,7 @@ func (m *mod) specs() []spec {
 				return plan{provider: p, model: str(in, "model"), est: est,
 					summary: fmt.Sprintf("%s (%s, %s x%d)", clip(str(in, "prompt"), 120), p, or(str(in, "size"), "1024x1024"), n)}, nil
 			}},
-		{name: "media_image_edit", suite: suiteDesign, suiteTool: "design_edit", required: []string{"asset_id", "op"},
+		{name: "media_image_edit", suite: suiteDesign, suiteTool: "design_edit", required: []string{"asset_id", "op"}, kit: kitEdit,
 			pass: []string{"asset_id", "op", "prompt", "mask_asset_id", "provider", "model", "quality", "method", "tolerance", "color", "factor"},
 			plan: func(ctx context.Context, in map[string]any) (plan, error) {
 				op := str(in, "op")
@@ -117,7 +129,7 @@ func (m *mod) specs() []spec {
 				return plan{provider: "local", model: meth, summary: "vectorize " + str(in, "asset_id") + " (" + meth + ")",
 					est: Estimate{0, "local tracing in the design suite: free"}}, nil
 			}},
-		{name: "media_voice", suite: suiteAudio, suiteTool: "audio_tts", required: []string{"text"},
+		{name: "media_voice", suite: suiteAudio, suiteTool: "audio_tts", required: []string{"text"}, kit: kitVoice,
 			pass: []string{"text", "provider", "voice", "speed", "instructions", "model", "lang", "stability", "style"},
 			plan: func(_ context.Context, in map[string]any) (plan, error) {
 				p := or(str(in, "provider"), "kokoro")
@@ -155,19 +167,19 @@ var toolText = map[string]struct{ desc, props string }{
 		`"prompt":{"type":"string"},"provider":{"type":"string","description":"codex-imagegen (default), openrouter, openai-api, google-api, recraft, retro-diffusion, pixellab"},` +
 			`"model":{"type":"string","description":"openrouter: the image model (see design_models); retro-diffusion: the style, e.g. rd_fast__default; google-api: the model"},"size":{"type":"string","description":"WxH, e.g. 1024x1024 (default)"},"transparent":{"type":"boolean"},` +
 			`"n":{"type":"integer","description":"Images, 1-4. Default 1."},"style":{"type":"string"},"quality":{"type":"string","description":"openai-api: low, medium (default) or high"},` +
-			`"output":{"type":"string","description":"recraft: vector (default) or raster"},"seed":{"type":"integer"},`},
+			`"output":{"type":"string","description":"recraft: vector (default) or raster"},"seed":{"type":"integer"},` + kitImageProps},
 	"media_image_edit": {
 		"Edit a design-suite asset (design_edit), within the owner's spend limits. op edit (a model edit with a prompt; paid; add mask_asset_id to inpaint) or the free local ops remove_bg and upscale. Returns the new asset with its cost.",
 		`"asset_id":{"type":"string"},"op":{"type":"string","enum":["edit","remove_bg","upscale"]},"prompt":{"type":"string"},"mask_asset_id":{"type":"string"},` +
 			`"provider":{"type":"string","description":"op edit: openai-api (default), google-api, openrouter"},"model":{"type":"string"},"quality":{"type":"string"},` +
-			`"method":{"type":"string","description":"remove_bg: color or alpha; upscale: nearest, lanczos or mitchell"},"tolerance":{"type":"integer"},"color":{"type":"string"},"factor":{"type":"integer"},`},
+			`"method":{"type":"string","description":"remove_bg: color or alpha; upscale: nearest, lanczos or mitchell"},"tolerance":{"type":"integer"},"color":{"type":"string"},"factor":{"type":"integer"},` + kitImageProps},
 	"media_vectorize": {
 		"Trace a raster design-suite asset into SVG (design_vectorize; local and free, recorded in the ledger at $0).",
 		`"asset_id":{"type":"string"},"method":{"type":"string","description":"vtracer (default, colour) or potrace (silhouette)"},"options":{"type":"object"},`},
 	"media_voice": {
 		"Speak text with the audio suite (audio_tts), within the owner's spend limits. provider kokoro (default, local, free), elevenlabs (best; paid per character), gemini, openai. Returns the audio asset with its cost.",
 		`"text":{"type":"string"},"provider":{"type":"string","description":"kokoro (default), elevenlabs, gemini, openai"},"voice":{"type":"string"},"speed":{"type":"number"},` +
-			`"instructions":{"type":"string","description":"openai: delivery"},"model":{"type":"string"},"lang":{"type":"string"},"stability":{"type":"number"},"style":{"type":"number"},`},
+			`"instructions":{"type":"string","description":"openai: delivery"},"model":{"type":"string"},"lang":{"type":"string"},"stability":{"type":"number"},"style":{"type":"number"},` + kitVoiceProps},
 	"media_sfx": {
 		"Make sound effects with the audio suite (audio_sfx, ElevenLabs; paid per take), within the owner's spend limits. Be specific about material, size, distance and character. Returns the assets with their cost.",
 		`"prompt":{"type":"string"},"duration_s":{"type":"number","description":"0.5-30"},"loop":{"type":"boolean"},"variations":{"type":"integer","description":"1-4 takes"},"prompt_influence":{"type":"number"},`},
@@ -271,7 +283,9 @@ type Result struct {
 	Project     string   `json:"project,omitempty"`
 	ProjectName string   `json:"project_name,omitempty"`
 	Tags        []string `json:"tags,omitempty"`
-	Cost        string   `json:"cost"`
+	// Kit is the media Kit the call was pinned to (slug@n), "" for none.
+	Kit  string `json:"kit,omitempty"`
+	Cost string `json:"cost"`
 }
 
 func money(v float64) string {
@@ -315,25 +329,17 @@ func (m *mod) generate(ctx context.Context, sp spec, input json.RawMessage) (any
 			return nil, fmt.Errorf("%s is required", k)
 		}
 	}
-	args := map[string]any{}
-	for _, k := range sp.pass {
-		if v, ok := in[k]; ok && v != nil {
-			args[k] = v
-		}
-	}
 	ownerWait := waitFor(in, "timeout_seconds", defaultOwnerWait, maxOwnerWait)
 	jobWait := waitFor(in, "wait_seconds", defaultJobWait, maxJobWait)
 
-	p, err := sp.plan(ctx, args)
+	pr, err := m.prepare(ctx, sp, in)
 	if err != nil {
 		return nil, err
 	}
-	proj, err := m.projectOf(ctx, in)
-	if err != nil {
-		return nil, err
-	}
+	args, p, proj := pr.args, pr.plan, pr.proj
+	proj.kit = pr.kit
 	base := Call{Suite: sp.suite, Tool: sp.suiteTool, Provider: p.provider, Model: p.model, Summary: p.summary,
-		EstimateUSD: p.est.USD, CostNote: "estimate: " + p.est.Basis, Project: proj.Slug, Tags: proj.Tags}
+		EstimateUSD: p.est.USD, CostNote: "estimate: " + p.est.Basis, Project: proj.Slug, Tags: proj.Tags, Kit: pr.kit}
 
 	// The gate: the check and the in-flight row it adds are one step.
 	m.gate.Lock()
@@ -387,6 +393,44 @@ func (m *mod) generate(ctx context.Context, sp spec, input json.RawMessage) (any
 	defer m.release(row.ID)
 	m.changed(row.ID, row.Status)
 	return m.execute(ctx, sp, row, args, p, proj, approval, jobWait)
+}
+
+// prepared is a call made ready to estimate and run: the suite's arguments (narrowed to the
+// spec's pass list, with the Kit and the defaults it fills), the plan, the project and the Kit
+// ref the call is pinned to ("" for none).
+type prepared struct {
+	args map[string]any
+	plan plan
+	proj project
+	kit  string
+}
+
+// prepare is what generate and the estimate share, so the figure shown before a call is the
+// figure the gate checks: the project, then its Kit (which may fill the provider, model, size,
+// quality or voice the estimate prices), then the plan.
+func (m *mod) prepare(ctx context.Context, sp spec, in map[string]any) (prepared, error) {
+	args := map[string]any{}
+	for _, k := range sp.pass {
+		if v, ok := in[k]; ok && v != nil {
+			args[k] = v
+		}
+	}
+	proj, err := m.projectOf(ctx, in)
+	if err != nil {
+		return prepared{}, err
+	}
+	ref, err := m.applyKit(ctx, sp, in, args, proj)
+	if err != nil {
+		return prepared{}, err
+	}
+	p, err := sp.plan(ctx, args)
+	if err != nil {
+		return prepared{}, err
+	}
+	if ref != "" {
+		p.summary += " · kit " + ref
+	}
+	return prepared{args: args, plan: p, proj: proj, kit: ref}, nil
 }
 
 func waitFor(in map[string]any, k string, d, hi time.Duration) time.Duration {

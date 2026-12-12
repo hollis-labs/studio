@@ -19,8 +19,10 @@ type Project struct {
 	Description string   `json:"description"`
 	Tags        []string `json:"tags"`
 	Status      string   `json:"status"` // active | archived
-	CreatedAt   string   `json:"created_at"`
-	UpdatedAt   string   `json:"updated_at"`
+	// Kit is the slug of the project's media Kit in the design suite, "" for none.
+	Kit       string `json:"kit"`
+	CreatedAt string `json:"created_at"`
+	UpdatedAt string `json:"updated_at"`
 }
 
 // Link is a related thing, by reference.
@@ -51,6 +53,8 @@ var (
 	suiteRe  = regexp.MustCompile(`^[a-z][a-z0-9-]{0,30}$`)
 	assetRe  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
 	reserved = map[string]bool{"none": true, "all": true}
+	// kitRe is a media Kit's slug, as the design suite makes them.
+	kitRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,62}$`)
 )
 
 // tsLayout is how times are kept: UTC, fixed width, so text order is time order.
@@ -107,12 +111,12 @@ func validSlug(s string) bool { return slugRe.MatchString(s) && !reserved[s] }
 
 type store struct{ db *sql.DB }
 
-const cols = `slug, name, description, tags, status, created_at, updated_at`
+const cols = `slug, name, description, tags, status, kit, created_at, updated_at`
 
 func scan(r interface{ Scan(...any) error }) (Project, error) {
 	var p Project
 	var tags string
-	if err := r.Scan(&p.Slug, &p.Name, &p.Description, &tags, &p.Status, &p.CreatedAt, &p.UpdatedAt); err != nil {
+	if err := r.Scan(&p.Slug, &p.Name, &p.Description, &tags, &p.Status, &p.Kit, &p.CreatedAt, &p.UpdatedAt); err != nil {
 		return p, err
 	}
 	_ = json.Unmarshal([]byte(tags), &p.Tags)
@@ -179,8 +183,8 @@ func (s *store) create(ctx context.Context, name, slug, description string, tags
 		if i > 1 {
 			p.Slug = fmt.Sprintf("%s-%d", slug, i)
 		}
-		res, err := s.db.ExecContext(ctx, `INSERT INTO projects (`+cols+`) VALUES (?,?,?,?,?,?,?) ON CONFLICT (slug) DO NOTHING`,
-			p.Slug, p.Name, p.Description, string(tj), p.Status, p.CreatedAt, p.UpdatedAt)
+		res, err := s.db.ExecContext(ctx, `INSERT INTO projects (`+cols+`) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT (slug) DO NOTHING`,
+			p.Slug, p.Name, p.Description, string(tj), p.Status, p.Kit, p.CreatedAt, p.UpdatedAt)
 		if err != nil {
 			return Project{}, err
 		}
@@ -204,6 +208,9 @@ type Patch struct {
 	AddTags     []string  `json:"add_tags"`
 	RemoveTags  []string  `json:"remove_tags"`
 	Status      *string   `json:"status"`
+	// Kit sets the project's media Kit by slug ("" or "none" clears it). The module checks it
+	// against the design suite's Kits before the store sees it.
+	Kit *string `json:"kit"`
 }
 
 func (s *store) update(ctx context.Context, slug string, c Patch, now time.Time) (Project, error) {
@@ -249,6 +256,16 @@ func (s *store) update(ctx context.Context, slug string, c Patch, now time.Time)
 		}
 		p.Status = *c.Status
 	}
+	if c.Kit != nil {
+		k := strings.ToLower(strings.TrimSpace(*c.Kit))
+		if k == "none" {
+			k = ""
+		}
+		if k != "" && !kitRe.MatchString(k) {
+			return p, fmt.Errorf("a Kit is named by its slug (lower case letters, digits and dashes), not %q", *c.Kit)
+		}
+		p.Kit = k
+	}
 	p.UpdatedAt = ts(now)
 	tj, _ := json.Marshal(p.Tags)
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -256,8 +273,8 @@ func (s *store) update(ctx context.Context, slug string, c Patch, now time.Time)
 		return p, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, `UPDATE projects SET name = ?, description = ?, tags = ?, status = ?, updated_at = ? WHERE slug = ?`,
-		p.Name, p.Description, string(tj), p.Status, p.UpdatedAt, p.Slug); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE projects SET name = ?, description = ?, tags = ?, status = ?, kit = ?, updated_at = ? WHERE slug = ?`,
+		p.Name, p.Description, string(tj), p.Status, p.Kit, p.UpdatedAt, p.Slug); err != nil {
 		return p, err
 	}
 	if p.Status == statusArchived {
