@@ -8,7 +8,7 @@ on:
 permissions: { contents: read }
 jobs:
   build:
-    uses: hollis-labs/substrate/.github/workflows/go-app-build.yml@df3801dfba6e89dd1de1e249734628f28ac94376
+    uses: hollis-labs/substrate/.github/workflows/go-app-build.yml@e450ffef1808fa3040ede50d758cd1190a7abab1
     with:
       app: studio
       main_pkg: ./cmd/studio
