@@ -47,7 +47,7 @@ require (
 	github.com/hollis-labs/libs/ui/ui-go v0.5.0 // indirect
 	github.com/hollis-labs/manifold v0.1.0 // indirect
 	github.com/hollis-labs/nanite v0.21.0 // indirect
-	github.com/hollis-labs/substrate v0.1.1-0.20261201061028-6f985c952f12 // indirect
+	github.com/hollis-labs/substrate v0.1.1-0.20261212004249-df3801dfba6e // indirect
 	github.com/hollis-labs/substrate/folio v0.0.0-20261129211305-786189ce2e4c // indirect
 	github.com/hollis-labs/surface v0.29.0 // indirect
 	github.com/hollis-labs/surface/scaffolding v0.0.0-20261201144731-8246b94db04c // indirect

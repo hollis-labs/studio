@@ -103,8 +103,8 @@ github.com/hollis-labs/manifold v0.1.0 h1:4GUNEZIAGsHpi1cEenY0qhfA5kJEVGa15CS9K0
 github.com/hollis-labs/manifold v0.1.0/go.mod h1:4saLflDK4i/+XAVoLairvIBVE08c4scdOb0Wpg7tF0M=
 github.com/hollis-labs/nanite v0.21.0 h1:6+iVFquSLkcoSsjQ+L/rmjQaQrbXYFMEAdPjRjMBvBE=
 github.com/hollis-labs/nanite v0.21.0/go.mod h1:058OtBd8C2g39yprCONlI3UO0pCpEhOXbdHW3CO2PwM=
-github.com/hollis-labs/substrate v0.1.1-0.20261201061028-6f985c952f12 h1:Y4tEVZDxEoWBUCMuAzvJHmVQtrVI0MVZYgIEBogMBLA=
-github.com/hollis-labs/substrate v0.1.1-0.20261201061028-6f985c952f12/go.mod h1:hdokO/7sysmF+Pv2ryqvgOmk8gHTdBduf5oye8Ze/pM=
+github.com/hollis-labs/substrate v0.1.1-0.20261212004249-df3801dfba6e h1:orpBdMxd+UUl+zJpn1iKE1fGqbOshU4IzMH6KKDMGRM=
+github.com/hollis-labs/substrate v0.1.1-0.20261212004249-df3801dfba6e/go.mod h1:uYGyQZSqg0lBO6ISL6CPOEHdF125vw2zXeG0A7NkYT0=
 github.com/hollis-labs/substrate/folio v0.0.0-20261129211305-786189ce2e4c h1:SLKetZfHk5YB4V+dHBNemuaLed0tJurD0ZWxnw+lo+c=
 github.com/hollis-labs/substrate/folio v0.0.0-20261129211305-786189ce2e4c/go.mod h1:2tkKjB6zq8ucDhDc0XkfyejCJ+OlIUiFQw5gx88sCWQ=
 github.com/hollis-labs/surface v0.29.0 h1:Mu7HsV0DF0UNG5tGBt4EjlODHOyl3ThBOiZfJ0F+vF4=

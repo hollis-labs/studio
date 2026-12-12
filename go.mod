@@ -7,7 +7,7 @@ require (
 	github.com/hollis-labs/libs/agent/agentdir v0.6.0
 	github.com/hollis-labs/manifold-modules v0.1.0
 	github.com/hollis-labs/nanite v0.21.0
-	github.com/hollis-labs/substrate v0.1.1-0.20261201061028-6f985c952f12
+	github.com/hollis-labs/substrate v0.1.1-0.20261212004249-df3801dfba6e
 	github.com/hollis-labs/surface v0.29.0
 	github.com/modelcontextprotocol/go-sdk v1.8.0
 )
