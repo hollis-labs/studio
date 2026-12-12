@@ -151,6 +151,21 @@ function runtimeEnv(home, data, addr) {
   return env
 }
 
+// The disposable app's environment (as built, and on Linux as the running process has it) carries
+// no Warden configuration; its throwaway HOME is the positive control that the process env was read.
+function checkNoWardenCredential(env, home) {
+  const warden = /^(STUDIO_WARDEN_|WARDENTOKEN)/
+  const why = Object.keys(env).filter((k) => warden.test(k)).map((k) => `the app's env has ${k}`)
+  let note = "built env only"
+  if (process.platform === "linux") {
+    const live = readFileSync(`/proc/${app.pid}/environ`, "utf8").split("\0")
+    if (!live.includes(`HOME=${home}`)) why.push("the running app's environment has no throwaway HOME (not read?)")
+    for (const kv of live.filter((kv) => warden.test(kv))) why.push(`the running app inherited ${kv.split("=")[0]}`)
+    note = "checked the running process"
+  }
+  record("the disposable app has no STUDIO_WARDEN_* (no live Warden credential)", "", why, note)
+}
+
 async function startApp(base, env) {
   app = spawn(bin, [], { cwd: temp, env, stdio: ["ignore", "pipe", "pipe"], detached: true })
   for (const s of [app.stdout, app.stderr]) s.on("data", (b) => (appLog = (appLog + b).slice(-200000)))
@@ -171,6 +186,11 @@ async function main() {
   const data = join(temp, "data")
   mkdirSync(home)
   mkdirSync(data)
+  // The suites' Warden configuration (STUDIO_WARDEN_URL, STUDIO_WARDEN_CREDENTIAL: a live
+  // rotate-on-use parent credential) must never reach a disposable app. Sentinels stand in when
+  // this shell has none, so the check below has something to catch; they name nothing real.
+  process.env.STUDIO_WARDEN_URL ??= `${DEAD}/warden-sentinel`
+  process.env.STUDIO_WARDEN_CREDENTIAL ??= join(temp, "warden-sentinel.token")
   const env = runtimeEnv(home, data, `127.0.0.1:${port}`)
   // The settings go into the app's database before its first start: the assets module syncs
   // both suites as it starts, before a PUT could land (it reached a local suite that way).
@@ -190,6 +210,7 @@ async function main() {
   }
   await seedSettings(data, want)
   await startApp(base, env)
+  checkNoWardenCredential(env, home)
 
   // Published build metadata is public; application reads and writes require sign-in.
   {
@@ -572,6 +593,7 @@ async function main() {
     cpSync(snapshot, restoredData, { recursive: true, errorOnExist: true, force: false })
     const restoredEnv = runtimeEnv(restoredHome, restoredData, `127.0.0.1:${port}`)
     await startApp(base, restoredEnv)
+    checkNoWardenCredential(restoredEnv, restoredHome)
     const readHeaders = { Authorization: `Bearer ${readKey}`, Origin: base, "Content-Type": "application/json" }
     const response = await fetch(`${base}/api/m/projects/project/${encodeURIComponent(project.slug)}`, { headers: readHeaders })
     const restored = await response.json()

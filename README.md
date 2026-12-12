@@ -33,6 +33,35 @@ make serve        # build, then serve http://127.0.0.1:8191 with a throwaway dat
 
 Data lives under `$XDG_DATA_HOME/surface/studio`, or `STUDIO_DATA_DIR`. The address is `STUDIO_ADDR`.
 
+### Suite tokens (Warden)
+
+The media suites (design, audio, video) accept a request only with `Authorization: Bearer <token>`: a Warden access
+token for the suite's audience (`design-suite`, `audio-suite`, `video-suite`). Studio's suite clients (the `media`,
+`create` and `assets` modules) get them from `internal/suiteauth`, configured by two environment variables, read once
+at startup:
+
+| Variable | |
+|---|---|
+| `STUDIO_WARDEN_URL` | Warden's base URL |
+| `STUDIO_WARDEN_CREDENTIAL` | The app's Warden parent-credential file (rotate-on-use; the same file Surface core's agent mints from) |
+
+- **Both unset:** no header is sent (development, tests, suites in warn mode). The log says which mode is active.
+  Only one set, or a URL that isn't http(s): every suite call fails, naming the problem.
+- **Set:** one token per audience, with the scopes `<aud>.read`, `<aud>.write` and `<aud>.generate`, asked for 15
+  minutes and minted again about three minutes before it ends, never per request. Minting is the public Warden
+  client's (`github.com/hollis-labs/warden/client`): it holds the file's `.lock` and honours its `.inflight` marker,
+  which is what makes sharing the file with Surface core's minter safe. Studio never reads or writes the file itself.
+- **No grant for a suite** (a new install, or a grant past its 90 days): Studio files a request for itself (that
+  audience, the three scopes, 2160 h; Warden's `media-<suite>` rules grant it at once), logs it, and mints once
+  more. At most one request per audience an hour.
+- **A mint that fails** (a rotation with an unknown outcome, a refused parent, Warden away) fails the suite call
+  with "no Warden token could be minted for <audience>"; nothing is sent to the suite and, for a paid call, nothing
+  is charged. Nothing retries in a loop: for 30 s after a failure that audience's calls fail at once with the same
+  error, and a rotation with an unknown outcome stops all minting from the file until an operator recovers it
+  (Warden's runbook, "Recovering a rotation with an unknown outcome").
+- Disposable instances never get them: `make serve`, `make e2e`, Stage and `scripts/test-isolated` start Studio
+  without any `STUDIO_WARDEN_*`.
+
 ## Sign-in
 
 Studio runs with sign-in (`auth: identity` in `cmd/studio/manifold.yaml`; Surface's `docs/sign-in.md`, Substrate's
@@ -107,6 +136,9 @@ Do not add a second platform-version table, local replaces, copied shared source
   store `deploy.yaml` doesn't list; add any new module store there.
 - After a deploy, `/api/version` reports the commit (`app_revision`, `app_modified`) and the Surface versions. It
   is public for GET/HEAD and contains build metadata only; application data still needs a credential.
+- **Suite tokens** (see "Suite tokens (Warden)"): set `STUDIO_WARDEN_URL` and `STUDIO_WARDEN_CREDENTIAL` in the
+  service's env file, not in this repository, before the reload. Without them the suites refuse Studio's calls once
+  they enforce tokens.
 - **The first deploy with sign-in** (see "Sign-in"): set `STUDIO_PUBLIC_URL` (and `STUDIO_TRUSTED_PROXIES` behind a
   proxy) in the service's env file before the reload; afterwards run `studio identity setup-link --url <public URL>`
   on the host with the service's env and open the link; then give every client of Studio's `/api` or `/mcp` its own

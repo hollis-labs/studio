@@ -9,6 +9,7 @@ require (
 	github.com/hollis-labs/nanite v0.21.0
 	github.com/hollis-labs/substrate v0.1.1-0.20261212004249-df3801dfba6e
 	github.com/hollis-labs/surface v0.29.0
+	github.com/hollis-labs/warden v0.2.0
 	github.com/modelcontextprotocol/go-sdk v1.8.0
 )
 

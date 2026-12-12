@@ -459,6 +459,39 @@ func TestIsolatedEnv(t *testing.T) {
 	}
 }
 
+// A disposable Studio never inherits the live Warden configuration (STUDIO_WARDEN_URL and
+// STUDIO_WARDEN_CREDENTIAL, a rotate-on-use parent credential): the process Stage starts gets
+// neither, while it does get its own HOME (the positive control that the env was captured).
+func TestDisposableInstanceGetsNoWardenCredential(t *testing.T) {
+	t.Setenv("STUDIO_WARDEN_URL", "http://127.0.0.1:1/warden-sentinel")
+	t.Setenv("STUDIO_WARDEN_CREDENTIAL", "/sentinel/warden.token")
+	for _, kv := range isolatedEnv(os.Environ(), "/tmp/h") {
+		if strings.HasPrefix(kv, "STUDIO_WARDEN_") || strings.Contains(kv, "sentinel") {
+			t.Fatalf("isolatedEnv kept %s", kv)
+		}
+	}
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "studio")
+	if err := os.WriteFile(exe, []byte("#!/bin/sh\nenv >\"$(dirname \"$0\")/child.env\"\nexit 3\n"), 0o700); err != nil { //nolint:gosec // a test script
+		t.Fatal(err)
+	}
+	if _, err := startInstance(context.Background(), exe, dir, 10*time.Second); err == nil {
+		t.Fatal("the fake instance was taken for healthy")
+	}
+	got, err := os.ReadFile(filepath.Join(dir, "child.env"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(got), "HOME="+filepath.Join(dir, "home")+"\n") {
+		t.Fatalf("not the child's env:\n%s", got)
+	}
+	for _, line := range strings.Split(string(got), "\n") {
+		if strings.HasPrefix(line, "STUDIO_WARDEN_") || strings.Contains(line, "sentinel") {
+			t.Fatalf("the disposable instance inherited %s", line)
+		}
+	}
+}
+
 // A disposable instance that dies at start is reported with what it said, and its group stopped.
 func TestStartInstanceThatExits(t *testing.T) {
 	dir := t.TempDir()

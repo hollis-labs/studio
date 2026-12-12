@@ -13,6 +13,9 @@ import (
 
 	"github.com/hollis-labs/surface/module/moduletest"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/hollis-labs/studio/internal/suiteauth"
+	"github.com/hollis-labs/studio/internal/suiteauth/suiteauthtest"
 )
 
 // fakeSuite is a design or audio suite over MCP on a test server. It answers the free reads
@@ -20,6 +23,7 @@ import (
 // tools, so a test can prove they are never called. Nothing leaves the process.
 type fakeSuite struct {
 	srv   *httptest.Server
+	gate  suiteauthtest.Gate // the suite's Warden check: records each request's Authorization
 	mu    sync.Mutex
 	calls map[string]int
 }
@@ -87,7 +91,7 @@ func newFakeSuite(t *testing.T, prefix string) *fakeSuite {
 		}
 	}
 	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
-	f.srv = httptest.NewServer(h)
+	f.srv = httptest.NewServer(f.gate.Wrap(h))
 	t.Cleanup(f.srv.Close)
 	return f
 }
@@ -111,11 +115,16 @@ type rig struct {
 	clock         *clock
 }
 
-func start(t *testing.T) *rig {
+func start(t *testing.T) *rig { t.Helper(); return startAuth(t, nil) }
+
+// startAuth starts the module with auth as its suites' token provider (nil: the process-wide
+// one, unconfigured in tests).
+func startAuth(t *testing.T, auth *suiteauth.Provider) *rig {
 	t.Helper()
 	r := &rig{design: newFakeSuite(t, "design"), audio: newFakeSuite(t, "audio"), clock: &clock{t: time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)}}
 	r.m = New().(*mod)
 	r.m.now = r.clock.now
+	r.m.auth = auth
 	r.h = moduletest.Start(t, r.m)
 	for k, v := range map[string]string{"design_url": r.design.srv.URL, "audio_url": r.audio.srv.URL} {
 		if err := r.h.Settings.Set(context.Background(), k, v); err != nil {

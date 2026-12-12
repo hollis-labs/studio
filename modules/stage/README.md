@@ -58,8 +58,9 @@ One run at a time; the others queue. A run:
 1. makes a throwaway root, `os.MkdirTemp("", "studio-stage-<run>-")`, kept in the run row while it plays;
 2. starts **this binary** (`os.Executable()`) as the disposable instance, in its own process group, with
    `HOME=<root>/home`, `STUDIO_DATA_DIR=<root>/data`, `XDG_*` under that home, its own free `STUDIO_ADDR`, and the
-   inherited `STUDIO_*`, `SURFACE_*`, `WARDENTOKEN*`, `TETHERLINK_*` and `XDG_*` variables dropped, so the installed
-   agent config (`~/.config/studio`) is never read; `STUDIO_STAGE_DISPOSABLE=1` makes its own Stage refuse to record;
+   inherited `STUDIO_*` (including the suites' `STUDIO_WARDEN_URL` and `STUDIO_WARDEN_CREDENTIAL`), `SURFACE_*`,
+   `WARDENTOKEN*`, `TETHERLINK_*` and `XDG_*` variables dropped, so the installed agent config (`~/.config/studio`)
+   and the live Warden credential are never read; `STUDIO_STAGE_DISPOSABLE=1` makes its own Stage refuse to record;
 3. waits for `/healthz` (60 s) and signs in (Studio runs with `auth: identity`), as Substrate's offline bootstrap does
    and with the instance's own env and data dir: `GET /api/setup` must say setup is open (a binary from before
    sign-in has no such route and fails here, clearly); the owner `stage` from `<exe> identity setup` with a random
