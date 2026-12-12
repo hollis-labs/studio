@@ -81,7 +81,9 @@ library has no project filter yet.
 
 ## Settings
 
-All of these are owner-only.
+All of these are owner-only. The reads carry the suite's Warden token (`design-suite`, `audio-suite`) when
+`STUDIO_WARDEN_URL` and `STUDIO_WARDEN_CREDENTIAL` are set (README, "Suite tokens (Warden)"); a suite whose token
+can't be minted shows as down with that reason.
 
 | Key | Default | |
 |---|---|---|

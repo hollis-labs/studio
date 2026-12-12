@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/hollis-labs/studio/internal/suiteauth/suiteauthtest"
 )
 
 // fakeSuite is a design or audio suite over MCP (streamable HTTP) on a test server: it takes
@@ -18,6 +20,7 @@ import (
 type fakeSuite struct {
 	prefix string // "design" or "audio"
 	srv    *httptest.Server
+	gate   suiteauthtest.Gate // the suite's Warden check: records each request's Authorization
 
 	mu         sync.Mutex
 	calls      map[string]int
@@ -146,7 +149,7 @@ func newFakeSuite(t *testing.T, prefix string) *fakeSuite {
 		return map[string]any{"asset_id": a["asset_id"], "cost_note": f.costNote, "provider": "fakeprov", "model": "fakemodel"}, ""
 	})
 	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
-	f.srv = httptest.NewServer(h)
+	f.srv = httptest.NewServer(f.gate.Wrap(h))
 	t.Cleanup(f.srv.Close)
 	return f
 }

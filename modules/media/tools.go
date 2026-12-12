@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/hollis-labs/surface/module"
+
+	"github.com/hollis-labs/studio/internal/suiteauth"
 )
 
 // A call's two waits: for the owner on a card, and for the suite's job to finish.
@@ -654,7 +656,10 @@ func (m *mod) settle(ctx context.Context, row Call, j *job, callErr error) Call 
 	case callErr != nil:
 		status = StatusFailed
 		f.err = callErr.Error()
-		if errors.Is(callErr, errNotSent) {
+		if errors.Is(callErr, suiteauth.ErrNoToken) {
+			// No Warden token for the suite: the call was never sent.
+			f.note = "no Warden token could be minted for the suite, so nothing was sent: nothing was charged"
+		} else if errors.Is(callErr, errNotSent) {
 			// The session never opened, so the call was never sent: nothing can have been charged.
 			f.note = "the suite could not be reached and nothing was sent: nothing was charged"
 		} else if errors.Is(callErr, errUnreachable) || errors.Is(callErr, context.Canceled) || errors.Is(callErr, context.DeadlineExceeded) {
@@ -730,6 +735,9 @@ func callError(sp spec, err error) error {
 	var se *SuiteError
 	if errors.As(err, &se) {
 		return fmt.Errorf("%s: the %s suite refused or failed the call (%s): %s. Nothing is counted against today's spend", sp.name, sp.suite, sp.suiteTool, se.Msg)
+	}
+	if errors.Is(err, suiteauth.ErrNoToken) {
+		return fmt.Errorf("%s: %w. Nothing is counted against today's spend", sp.name, err)
 	}
 	if errors.Is(err, errUnreachable) {
 		return fmt.Errorf("%s: %v. Check the %s suite endpoint in the Media settings", sp.name, err, sp.suite)

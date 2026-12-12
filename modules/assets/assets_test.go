@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/hollis-labs/surface/module/moduletest"
+
+	"github.com/hollis-labs/studio/internal/suiteauth"
 )
 
 type rig struct {
@@ -38,10 +40,15 @@ func newRig(t *testing.T) *rig {
 }
 
 // start starts it with the background sync off: the tests sync themselves.
-func start(t *testing.T) *rig {
+func start(t *testing.T) *rig { t.Helper(); return startAuth(t, nil) }
+
+// startAuth is start with auth as the suites' token provider (nil: the process-wide one,
+// unconfigured in tests).
+func startAuth(t *testing.T, auth *suiteauth.Provider) *rig {
 	t.Helper()
 	r := newRig(t)
 	r.m.background = false
+	r.m.auth = auth
 	r.h = moduletest.Start(t, r.m)
 	r.configure()
 	return r

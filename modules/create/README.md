@@ -76,7 +76,8 @@ are cached for five minutes per endpoint, tool and arguments; failures are not c
 
 ## Settings
 
-Both owner-only.
+Both owner-only. The reads carry the suite's Warden token (`design-suite`, `audio-suite`) when `STUDIO_WARDEN_URL`
+and `STUDIO_WARDEN_CREDENTIAL` are set (README, "Suite tokens (Warden)").
 
 | Key | Default | |
 |---|---|---|

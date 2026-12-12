@@ -12,6 +12,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/hollis-labs/studio/internal/suiteauth"
 )
 
 // The suites, by the setting that holds their endpoint.
@@ -33,11 +35,15 @@ const (
 type suiteClient struct {
 	endpoint string
 	http     *http.Client
+	// auth adds the suite's Warden token (audience <name>-suite) to every request; nil or
+	// unconfigured, none is sent.
+	auth     *suiteauth.Provider
+	audience string
 }
 
 // suite is the client for a suite at the endpoint its setting names now.
 func (m *mod) suite(name string) *suiteClient {
-	return &suiteClient{endpoint: m.h.Config().String(name + "_url"), http: m.httpClient}
+	return &suiteClient{endpoint: m.h.Config().String(name + "_url"), http: m.httpClient, auth: m.auth, audience: suiteauth.Audience(name)}
 }
 
 // SuiteError is the suite's own refusal or failure of a call (the tool reported an error).
@@ -64,8 +70,13 @@ func (c *suiteClient) call(ctx context.Context, tool string, args map[string]any
 	}
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
+	// The suite's Warden token, before anything is sent: a mint failure fails the call here
+	// (a *suiteauth.MintError) with nothing sent.
+	if _, err := c.auth.Token(ctx, c.audience); err != nil {
+		return nil, err
+	}
 	client := mcp.NewClient(&mcp.Implementation{Name: "studio-media", Version: "0.1.0"}, nil)
-	t := &mcp.StreamableClientTransport{Endpoint: c.endpoint, HTTPClient: c.http, DisableStandaloneSSE: true,
+	t := &mcp.StreamableClientTransport{Endpoint: c.endpoint, HTTPClient: c.auth.Client(c.http, c.audience), DisableStandaloneSSE: true,
 		MaxRetries: -1} // a paid submit is never sent twice
 	cs, err := client.Connect(ctx, t, &mcp.ClientSessionOptions{ProtocolVersion: "2025-06-18"})
 	if err != nil {

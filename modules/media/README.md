@@ -136,7 +136,8 @@ is asked. The pick costs nothing and writes nothing to the ledger.
 estimate. Denied and failed calls count nothing. The check and the in-flight row it adds happen as one step under a lock, so calls made side by
 side can't all slip under the cap.
 
-**Failures.** A suite refusal or a failed job marks the row `failed` (the suites log no charge for those). A
+**Failures.** When no Warden token could be minted for the suite (README, "Suite tokens (Warden)"), the call is
+refused before anything is sent and the row is `failed` at $0. A suite refusal or a failed job marks the row `failed` (the suites log no charge for those). A
 suite that can't be reached at all (the session never opened, so nothing was sent) marks it `failed` too, at $0. A
 request that broke after it was sent (a dropped connection, a transport error, timed out, cancelled) marks it
 `unknown`: the suite may
@@ -183,6 +184,10 @@ project and tag pickers and **By project** and **By tag** sections; project name
 ## Settings
 
 All of these are owner-only. The agent can't change its own limits or redirect the calls.
+
+Every request to a suite carries its Warden token (audience `design-suite` or `audio-suite`) when
+`STUDIO_WARDEN_URL` and `STUDIO_WARDEN_CREDENTIAL` are set in the app's environment; see the README, "Suite tokens
+(Warden)". Unset, none is sent.
 
 | Key | Default | |
 |---|---|---|

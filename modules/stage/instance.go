@@ -51,8 +51,9 @@ type browserHandle interface {
 const disposableEnv = "STUDIO_STAGE_DISPOSABLE"
 
 // dropped are the inherited variables a child of Stage never sees: the app's own configuration
-// (data dir, address, agent config, the Warden and Tether credentials) and the XDG dirs, which
-// are set to the throwaway home instead.
+// (data dir, address, agent config, the Warden and Tether credentials, including the suites'
+// STUDIO_WARDEN_URL and STUDIO_WARDEN_CREDENTIAL) and the XDG dirs, which are set to the
+// throwaway home instead.
 var dropped = []string{"STUDIO_", "SURFACE_", "WARDENTOKEN", "TETHERLINK_", "XDG_", "HOME="}
 
 // isolatedEnv is env without the dropped variables, with HOME and the XDG dirs in home, and

@@ -22,6 +22,8 @@ import (
 	"time"
 
 	"github.com/hollis-labs/surface/module"
+
+	"github.com/hollis-labs/studio/internal/suiteauth"
 )
 
 //go:embed all:profile
@@ -42,7 +44,10 @@ type mod struct {
 	h          module.Host
 	now        func() time.Time
 	httpClient *http.Client
-	ttl        time.Duration
+	// auth is the suites' Warden token provider: the process-wide suiteauth.Default() unless a
+	// test set one before Start.
+	auth *suiteauth.Provider
+	ttl  time.Duration
 
 	mu    sync.Mutex
 	cache map[string]cached
@@ -103,6 +108,9 @@ func (m *mod) Manifest() module.Manifest {
 
 func (m *mod) Start(_ context.Context, h module.Host) error {
 	m.h = h
+	if m.auth == nil {
+		m.auth = suiteauth.Default() // read from the environment once, shared by every suite module
+	}
 	h.Handle("GET /options", http.HandlerFunc(m.optionsRoute))
 	h.Handle("GET /models", http.HandlerFunc(m.modelsRoute))
 	h.Handle("GET /voices", http.HandlerFunc(m.voicesRoute))
@@ -411,7 +419,7 @@ func statusOf(err error) int {
 	if errors.As(err, &se) {
 		return http.StatusBadGateway
 	}
-	if errors.Is(err, errUnreachable) {
+	if errors.Is(err, errUnreachable) || errors.Is(err, suiteauth.ErrNoToken) {
 		return http.StatusBadGateway
 	}
 	return http.StatusInternalServerError

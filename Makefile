@@ -75,7 +75,7 @@ prove-owned-module:
 # Studio has sign-in: on a new data dir this makes the owner first (`bin/studio identity setup`,
 # user "dev", a random password printed here). It is a throwaway account in a throwaway data dir.
 serve: build
-	@set -e; unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_STATE_HOME; \
+	@set -e; unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_STATE_HOME STUDIO_WARDEN_URL STUDIO_WARDEN_CREDENTIAL; \
 	export HOME="$${STUDIO_HOME:-$$(mktemp -d)}" STUDIO_DATA_DIR="$${STUDIO_DATA_DIR:-$$(mktemp -d)}"; \
 	echo "data dir $$STUDIO_DATA_DIR, home $$HOME"; \
 	if [ ! -e "$$STUDIO_DATA_DIR/surface.db" ]; then \

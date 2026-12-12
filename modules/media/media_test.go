@@ -14,6 +14,8 @@ import (
 
 	"github.com/hollis-labs/surface/module"
 	"github.com/hollis-labs/surface/module/moduletest"
+
+	"github.com/hollis-labs/studio/internal/suiteauth"
 )
 
 // clock is a settable now for the module.
@@ -34,11 +36,16 @@ type rig struct {
 	clock  *clock
 }
 
-func start(t *testing.T) *rig {
+func start(t *testing.T) *rig { t.Helper(); return startAuth(t, nil) }
+
+// startAuth starts the module with auth as its suites' token provider (nil: the process-wide
+// one, unconfigured in tests).
+func startAuth(t *testing.T, auth *suiteauth.Provider) *rig {
 	t.Helper()
 	r := &rig{t: t, design: newFakeSuite(t, "design"), audio: newFakeSuite(t, "audio"),
 		clock: &clock{t: time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)}}
 	r.m = New().(*mod)
+	r.m.auth = auth
 	r.m.now = r.clock.now
 	r.m.poll = time.Hour // the tests run reconcile themselves
 	r.h = moduletest.Start(t, r.m)

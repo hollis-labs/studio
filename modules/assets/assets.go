@@ -23,6 +23,8 @@ import (
 	"time"
 
 	"github.com/hollis-labs/surface/module"
+
+	"github.com/hollis-labs/studio/internal/suiteauth"
 )
 
 //go:embed migrations/*.sql
@@ -48,6 +50,9 @@ type mod struct {
 	now        func() time.Time
 	minute     time.Duration // the unit of sync_minutes (shorter in tests)
 	httpClient *http.Client
+	// auth is the suites' Warden token provider: the process-wide suiteauth.Default() unless a
+	// test set one before Start.
+	auth *suiteauth.Provider
 	// background runs the sync loop (at start and every sync_minutes). Tests turn it off and
 	// sync themselves.
 	background bool
@@ -142,6 +147,9 @@ func (m *mod) Manifest() module.Manifest {
 
 func (m *mod) Start(_ context.Context, h module.Host) error {
 	m.h, m.st, m.status = h, &store{db: h.Store()}, map[string]SuiteStatus{}
+	if m.auth == nil {
+		m.auth = suiteauth.Default() // read from the environment once, shared by every suite module
+	}
 	m.poke = make(chan struct{}, 1)
 	m.ctx, m.stop = context.WithCancel(context.Background()) //nolint:gosec // kept in m.stop, called by Stop
 	m.routes(h)

@@ -23,6 +23,8 @@ import (
 	_ "time/tzdata" // day_timezone works on a host without a zoneinfo database
 
 	"github.com/hollis-labs/surface/module"
+
+	"github.com/hollis-labs/studio/internal/suiteauth"
 )
 
 //go:embed migrations/*.sql
@@ -41,6 +43,9 @@ type mod struct {
 	st         *store
 	now        func() time.Time
 	httpClient *http.Client
+	// auth is the suites' Warden token provider: the process-wide suiteauth.Default() unless a
+	// test set one before Start.
+	auth *suiteauth.Provider
 
 	// gate serializes the limit check and the in-flight row it inserts, so two calls made side
 	// by side cannot both pass a check that only one of them fits under.
@@ -152,6 +157,9 @@ func validZone(v any) error {
 
 func (m *mod) Start(_ context.Context, h module.Host) error {
 	m.h, m.st, m.active = h, &store{db: h.Store()}, map[string]bool{}
+	if m.auth == nil {
+		m.auth = suiteauth.Default() // read from the environment once, shared by every suite module
+	}
 	// A row left in flight with no job id was cut off before the suite answered (the app
 	// stopped mid-call): no live call can settle it, so it is failed now, cost unknown.
 	if err := m.failOrphans(context.Background(), 0); err != nil {
@@ -170,7 +178,7 @@ func (m *mod) Start(_ context.Context, h module.Host) error {
 		if err != nil {
 			code := http.StatusBadGateway
 			var se *SuiteError
-			if errors.As(err, &se) || !errors.Is(err, errUnreachable) {
+			if errors.As(err, &se) || !errors.Is(err, errUnreachable) && !errors.Is(err, suiteauth.ErrNoToken) {
 				code = http.StatusUnprocessableEntity
 			}
 			writeErr(w, code, err)
