@@ -387,6 +387,8 @@ func TestRemoveTmpOnlyItsOwn(t *testing.T) {
 // A run left playing by a stopped process fails at the next start, and its throwaway directory goes.
 func TestRecoverRuns(t *testing.T) {
 	m, _ := start(t)
+	// Start recovers before the runner starts; stop it here so it cannot pick up the queued run first.
+	m.r.shutdown()
 	ctx := context.Background()
 	r, _ := m.st.createRun(ctx, "", Snapshot{Title: "x", Width: 1280}, "owner", time.Now())
 	tmp, _ := os.MkdirTemp(m.tmpRoot, tmpPrefix+r.ID+"-")
