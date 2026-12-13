@@ -8,7 +8,7 @@ require (
 	github.com/hollis-labs/manifold-modules v0.3.0
 	github.com/hollis-labs/nanite v0.21.0
 	github.com/hollis-labs/substrate v0.1.1-0.20261212175403-70c58ddc26e8
-	github.com/hollis-labs/surface v0.33.0
+	github.com/hollis-labs/surface v0.33.1
 	github.com/hollis-labs/warden v0.2.0
 	github.com/modelcontextprotocol/go-sdk v1.8.0
 )
