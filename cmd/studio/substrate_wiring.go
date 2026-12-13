@@ -11,6 +11,7 @@ import (
 	_ "github.com/hollis-labs/substrate/modules/httphost"
 	_ "github.com/hollis-labs/substrate/modules/identity"
 	_ "github.com/hollis-labs/substrate/modules/logging"
+	_ "github.com/hollis-labs/substrate/modules/telemetry"
 )
 
 const (
@@ -19,4 +20,4 @@ const (
 )
 
 // substrateModules is the start order.
-var substrateModules = []string{"config", "logging", "health", "database", "cli", "auth", "httphost", "identity"}
+var substrateModules = []string{"config", "logging", "health", "database", "cli", "telemetry", "auth", "httphost", "identity"}
