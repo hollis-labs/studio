@@ -5,7 +5,7 @@ go 1.26.12
 require (
 	github.com/coder/websocket v1.8.15
 	github.com/hollis-labs/libs/agent/agentdir v0.6.0
-	github.com/hollis-labs/manifold-modules v0.3.0
+	github.com/hollis-labs/manifold-modules v0.3.2
 	github.com/hollis-labs/nanite v0.21.0
 	github.com/hollis-labs/substrate v0.1.1-0.20261212175403-70c58ddc26e8
 	github.com/hollis-labs/surface v0.33.1
