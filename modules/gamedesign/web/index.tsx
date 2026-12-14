@@ -1,4 +1,4 @@
-import { type ModuleWeb, type ViewProps, useAnchor } from "@hollis-labs/surface-page/sdk"
+import { type ModuleWeb, type ViewProps, useAnchor, useEvent } from "@hollis-labs/surface-page/sdk"
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import {
   ArrowDown,
@@ -90,9 +90,12 @@ function GameDesign({ api, desk, win }: ViewProps) {
   const [exploring, setExploring] = useState(true)
   const [showDistrict, setShowDistrict] = useState(false)
   const [districtDirty, setDistrictDirty] = useState(false)
+  const districtGeneration = useRef<string | undefined>(undefined)
   const report = useCallback(
-    (d: District | Pack, id: string) => {
-      if (showDistrict && !landing)
+    (d: District | Pack, id: string, ready = false) => {
+      if (showDistrict && !landing) {
+        const generation = ready && win.focused ? crypto.randomUUID() : undefined
+        districtGeneration.current = generation
         desk.report(win.id, {
           kind: "data",
           ref:
@@ -100,9 +103,11 @@ function GameDesign({ api, desk, win }: ViewProps) {
               ? "gamedesign:" + d.proposal.id
               : "gamedesign:district:" + d.seed + "-" + d.variant + "-" + d.revision,
           selection: id,
+          extra: generation ? { generation, phase: "district" } : { busy: "review" },
         })
+      }
     },
-    [desk, win.id, showDistrict, landing],
+    [desk, win.id, win.focused, showDistrict, landing],
   )
   const [filter, setFilter] = useState("")
   const [pending, setPending] = useState<{ pack: Pack; reason?: string }>()
@@ -152,6 +157,30 @@ function GameDesign({ api, desk, win }: ViewProps) {
       })
     return () => controller.abort()
   }, [api, attempt])
+  const editingField = () =>
+    !!host?.contains(document.activeElement) &&
+    !!document.activeElement?.matches("input, textarea, [contenteditable=true]")
+  useEvent("gamedesign.navigate", (event) => {
+    const request = event.data as { window?: string; generation?: string; target?: string; id?: string } | undefined
+    if (
+      event.topic !== "gamedesign.navigate" ||
+      !request ||
+      request.window !== win.id ||
+      editingField() ||
+      request.target !== "room" ||
+      request.id ||
+      !showDistrict ||
+      landing ||
+      !districtGeneration.current ||
+      request.generation !== districtGeneration.current ||
+      document.hidden ||
+      !win.focused ||
+      !desk.windows().some((w) => w.id === win.id && w.focused)
+    )
+      return
+    districtGeneration.current = undefined
+    setShowDistrict(false)
+  })
   const checking = useSuggestion({
     desk,
     api,
@@ -160,13 +189,21 @@ function GameDesign({ api, desk, win }: ViewProps) {
     draft: showDistrict && !landing ? undefined : current,
     selection: landing ? undefined : selected,
     slot: active,
+    editingField,
+    navigate: (target, id) => {
+      if (target === "district") {
+        setStarted(true)
+        setShowDistrict(true)
+        setLanding(false)
+      } else if (id) setBook({ ...book, item: id })
+    },
     phase: landing ? "new" : exploring ? "explore" : "refine",
     accept: (next, i, edit, base) => {
       if (edit) replace(next[i], next[i].proposal.selectedRegion)
       else begin(next, i, started || base ? "Agent draft · Undo to go back" : "Room ready", false, base)
       return edit || !!base || started
     },
-    suspended: readonly || !!overlay || dragging,
+    suspended: readonly || !!overlay || dragging || compare !== undefined,
     preview: (next, reason) => {
       clear()
       setPending({ pack: next, reason })

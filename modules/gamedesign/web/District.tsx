@@ -106,7 +106,7 @@ type Props = {
   onActivate: (room: Pack) => void
   onEnter: () => void
   onDirty: (v: boolean) => void
-  onReport: (d: District | Pack, id: string) => void
+  onReport: (d: District | Pack, id: string, ready?: boolean) => void
 }
 
 export function DistrictEditor({
@@ -184,10 +184,13 @@ export function DistrictEditor({
   useEffect(() => {
     onDirty(past.length > 0 || pending || placeDirty)
   }, [onDirty, past.length, pending, placeDirty])
-  useEffect(() => {
-    if (placeOpen) onReport(current, "diner")
-    else if (!tour) onReport(current, block.id)
-  }, [current, block.id, onReport, tour, placeOpen])
+  useLayoutEffect(() => {
+    onReport(
+      current,
+      placeOpen ? "diner" : block.id,
+      !placeOpen && !tour && !pending && !overlay && compare === undefined,
+    )
+  }, [current, block.id, onReport, tour, placeOpen, pending, overlay, compare])
   function clear() {
     setError("")
     setFeedback("")

@@ -32,7 +32,7 @@ func (m *mod) Manifest() module.Manifest {
 	manifest := module.Manifest{
 		ID: "gamedesign", Title: "Game Design", Version: "0.1.0",
 		About: "Create, explore and refine rooms and districts before exporting a working copy.",
-		Views: []module.View{{ID: "gamedesign", Title: "Game Design", Icon: "layout-grid", Width: 1320, Height: 840, Menu: true, Bare: true, Render: module.Component("gamedesign/main")}},
+		Views: []module.View{{ID: "gamedesign", Title: "Game Design", Icon: "layout-grid", Width: 1320, Height: 840, Menu: true, Bare: true, Describe: describeWindow, Render: module.Component("gamedesign/main")}},
 		Tools: []module.Tool{
 			{Name: "game_design_propose", Level: module.LevelRead,
 				Description: "Generate three detached diner layouts from a 32-bit seed. No data is fetched, saved or sent.",
@@ -42,12 +42,12 @@ func (m *mod) Manifest() module.Manifest {
 				Description: "Verify a complete diner pack by replaying its edits and checking geometry, locked items, dependencies and player-safe fields. Returns the verified draft only.",
 				Input:       json.RawMessage(`{"type":"object","additionalProperties":false,"required":["pack"],"properties":{"pack":{"type":"object"}}}`),
 				Run:         validate},
-			canvasTool(), m.exploreTool(), selectionTool(), suggestionTool(),
+			navigateTool(), canvasTool(), m.exploreTool(), selectionTool(), suggestionTool(),
 		},
 		Slots: []module.Slot{{Name: "gamedesign", About: "creating rooms, exploring layouts and refining a design",
-			Views: []string{"gamedesign"}, Tools: []string{"game_design_canvas", "game_design_explore", "game_design_propose", "game_design_validate", "game_design_selection", "game_design_suggest"},
+			Views: []string{"gamedesign"}, Knowledge: knowledge, Tools: []string{"game_design_navigate", "game_design_canvas", "game_design_explore", "game_design_propose", "game_design_validate", "game_design_selection", "game_design_suggest"},
 			Where:        "the focused Game Design furnishing, or an explicit seed or pack from the author",
-			Instructions: "Read game_design_canvas. In New or Explore use game_design_explore for visible layouts and multi-item changes. In Refine use selection and suggest. Respect locks and keep export with the author."}},
+			Instructions: "Use game_design_navigate for room, district or furnishing selection. Read game_design_canvas. In New or Explore use game_design_explore for visible layouts and multi-item changes. In Refine use selection and suggest. Respect locks and keep export with the author."}},
 		Profile: module.ProfileFS(profileFiles, "profile"),
 	}
 	if m.target != nil {

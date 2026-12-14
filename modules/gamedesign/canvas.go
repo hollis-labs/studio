@@ -35,7 +35,7 @@ type canvasState struct {
 	Bounds     string           `json:"bounds"`
 }
 
-var inactive = errors.New("focus Game Design on New or a room and close any pending preview or dialog")
+var inactive = errors.New("use game_design_navigate with target room if needed. Leave active dialogs and pending reviews with the author")
 
 func readCanvas(ctx context.Context, h module.Host) (canvasState, error) {
 	var c canvasState

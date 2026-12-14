@@ -20,6 +20,8 @@ export function freshSeed(previous?: number) {
 
 type Params = ViewProps & {
   phase: Phase
+  editingField: () => boolean
+  navigate: (target: "district" | "room", id: string) => void
   slot: number
   accept: (packs: Pack[], index: number, edit: boolean, base?: Pack) => boolean
   draft?: Pack
@@ -78,6 +80,8 @@ export function useSuggestion({
   phase,
   slot,
   accept,
+  navigate,
+  editingField,
 }: Params) {
   const live = useRef<Scope | undefined>(undefined)
   const [epoch, renew] = useReducer((n: number) => n + 1, 0)
@@ -126,12 +130,38 @@ export function useSuggestion({
                   }),
             },
           }
-        : {}),
+        : suspended
+          ? { extra: { busy: "review" } }
+          : {}),
     })
     return () => {
       live.current = undefined
     }
   }, [desk, win.id, win.focused, draft, selection, suspended, epoch, phase, slot])
+
+  useEvent("gamedesign.navigate", (event) => {
+    const scope = live.current
+    const request = event.data as { window?: string; generation?: string; target?: string; id?: string } | undefined
+    if (
+      event.topic !== "gamedesign.navigate" ||
+      editingField() ||
+      !scope ||
+      scope.claimed ||
+      !request ||
+      request.window !== scope.window ||
+      request.generation !== scope.generation ||
+      document.hidden ||
+      !desk.windows().some((w) => w.id === scope.window && w.focused)
+    )
+      return
+    const { target, id = "" } = request
+    if (target === "room") {
+      if (!id || scope.phase === "new" || !scope.pack.objects[0].payload.items.some((p) => p.id === id)) return
+    } else if (target !== "district" || id) return
+    scope.claimed = true
+    navigate(target, id)
+    renew()
+  })
 
   useEvent("gamedesign.explore", (event) => {
     const scope = live.current

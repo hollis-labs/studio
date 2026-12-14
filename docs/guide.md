@@ -16,6 +16,9 @@ Sign in with your username and password (or a passkey, once added); the account 
 | **Component Workbench** | Any Surface component on its own, live in the theme: palette, light or dark, type style, width (390 / 768 / 1280, at 100% or fit), and two looks side by side. Mark what you see, discuss it with the agent, export the feedback as a note. |
 | **Stage** | Scripted demos of Studio, recorded as videos in a throwaway Studio of their own: a scenario of steps, *Run*, the recording with each step at its time, *Open in Viewer*, *Download*. |
 | **Viewer** | Open a file to look at it and mark it, including timed marks on audio and video. |
+| **Game Design** | Explore room layouts, connect a district to an interior and preview a player handout. |
+
+For a short design session, try [editing a draft and reopening it](design-dogfooding.md).
 
 The rest of the desk (chat, files, notes, drafts, diagrams, Align, trackers, terminal, browser) is Surface's.
 
