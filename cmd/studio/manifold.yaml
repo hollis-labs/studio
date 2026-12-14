@@ -45,3 +45,5 @@ modules:
     # Studio's own (modules/stage): scripted demos of Studio, played in a disposable isolated Studio in headless
     # Chrome and recorded as MP4s with the time of each step; the director profile writes and runs them.
     - stage
+    # Detached game design proposals. Editing the draft never imports it into a project.
+    - gamedesign

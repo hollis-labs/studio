@@ -19,6 +19,7 @@ import m15 from "../../../modules/create/web/index"
 import m16 from "../../../modules/bench/web/index"
 import m17 from "../../../modules/projects/web/index"
 import m18 from "../../../modules/stage/web/index"
+import m19 from "../../../modules/gamedesign/web/index"
 
 export const app = { name: "studio", title: "Studio" }
 
@@ -42,6 +43,7 @@ export const modules: Record<string, ModuleWeb> = {
   "bench": m16,
   "projects": m17,
   "stage": m18,
+  "gamedesign": m19,
 }
 
 export const meta: AppMeta = {

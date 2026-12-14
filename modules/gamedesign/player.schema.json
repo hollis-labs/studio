@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:studio:game-design:diner-player:1",
+  "title": "Diner player view v1",
+  "description": "Display-only geometry, place text and navigation. No author history or import rights.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["kind", "version", "audience", "link", "place", "district", "room"],
+  "properties": {
+    "kind": { "const": "diner-player-view" },
+    "version": { "const": 1 },
+    "audience": { "const": "player" },
+    "link": { "const": { "blockId": "diner", "roomId": "room" } },
+    "place": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "description"],
+      "properties": {
+        "title": { "$ref": "urn:studio:game-design:linked-diner:1#/properties/place/properties/title" },
+        "description": { "$ref": "urn:studio:game-design:linked-diner:1#/properties/place/properties/description" }
+      }
+    },
+    "district": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["shore", "streets", "blocks"],
+      "properties": {
+        "shore": { "$ref": "urn:studio:game-design:district:1#/properties/shore" },
+        "streets": { "$ref": "urn:studio:game-design:district:1#/properties/streets" },
+        "blocks": {
+          "type": "array",
+          "minItems": 16,
+          "maxItems": 16,
+          "items": {
+            "allOf": [
+              { "$ref": "urn:studio:game-design:district:1#/$defs/block" },
+              {
+                "type": "object",
+                "properties": {
+                  "id": { "not": { "const": "briefing" } },
+                  "use": { "not": { "const": "briefing" } }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "room": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["w", "h", "door", "items"],
+      "properties": {
+        "w": { "const": 12 },
+        "h": { "const": 8 },
+        "door": { "const": { "x": 5, "y": 8, "w": 2 } },
+        "items": { "$ref": "urn:studio:game-design:pack:diner:1#/$defs/room/properties/items" }
+      }
+    }
+  }
+}
