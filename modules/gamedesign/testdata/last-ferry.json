@@ -1,0 +1,263 @@
+{
+  "version": 1,
+  "proposal": {
+    "version": 1,
+    "id": "diner-7099d745218c511577e264547768de59b6ececb60eea47263b9fd8333e16eb60",
+    "revision": 1,
+    "projectRef": "waterfront",
+    "inputRevisions": {
+      "coastal": 1,
+      "diner": 1
+    },
+    "selectedRegion": "room",
+    "protectedIds": [
+      "room",
+      "door"
+    ],
+    "seed": 84,
+    "variant": 0,
+    "constraints": [
+      "Fixed shell and entrance",
+      "Clear central aisle",
+      "No overlapping fixtures"
+    ],
+    "changes": [
+      "Furnished the locked room"
+    ],
+    "warnings": [],
+    "dependencies": [
+      "set"
+    ],
+    "previewRefs": [
+      "room"
+    ],
+    "provenance": {
+      "generator": "diner-v1",
+      "kitRevision": "coastal-v1",
+      "usage": "Synthetic study. No publication rights granted.",
+      "inputs": [
+        "diner",
+        "coastal"
+      ]
+    },
+    "edits": []
+  },
+  "objects": [
+    {
+      "id": "room",
+      "kind": "room",
+      "version": 1,
+      "title": "Last Ferry",
+      "tags": [
+        "diner"
+      ],
+      "template": "diner",
+      "theme": "coastal",
+      "audience": "player",
+      "source": "diner-v1",
+      "revision": 1,
+      "payload": {
+        "w": 12,
+        "h": 8,
+        "door": {
+          "x": 5,
+          "y": 8,
+          "w": 2
+        },
+        "units": "m",
+        "scale": 1,
+        "anchor": "top-left",
+        "placement": "clear-centre-v1",
+        "items": [
+          {
+            "id": "bar",
+            "type": "prop.bar.counter",
+            "w": 2.4,
+            "h": 0.7,
+            "x": 4.8,
+            "y": 0.55
+          },
+          {
+            "id": "bar-0",
+            "type": "prop.stool",
+            "w": 0.45,
+            "h": 0.45,
+            "x": 5,
+            "y": 1.55
+          },
+          {
+            "id": "bar-1",
+            "type": "prop.stool",
+            "w": 0.45,
+            "h": 0.45,
+            "x": 5.78,
+            "y": 1.55
+          },
+          {
+            "id": "bar-2",
+            "type": "prop.stool",
+            "w": 0.45,
+            "h": 0.45,
+            "x": 6.56,
+            "y": 1.55
+          },
+          {
+            "id": "west",
+            "type": "prop.table",
+            "w": 1.6,
+            "h": 1,
+            "x": 1.5,
+            "y": 3.6
+          },
+          {
+            "id": "west-n0",
+            "type": "prop.chair",
+            "w": 0.55,
+            "h": 0.55,
+            "x": 1.6,
+            "y": 2.85
+          },
+          {
+            "id": "west-s0",
+            "type": "prop.chair",
+            "w": 0.55,
+            "h": 0.55,
+            "x": 1.6,
+            "y": 4.8
+          },
+          {
+            "id": "west-n1",
+            "type": "prop.chair",
+            "w": 0.55,
+            "h": 0.55,
+            "x": 2.45,
+            "y": 2.85
+          },
+          {
+            "id": "west-s1",
+            "type": "prop.chair",
+            "w": 0.55,
+            "h": 0.55,
+            "x": 2.45,
+            "y": 4.8
+          },
+          {
+            "id": "east",
+            "type": "prop.table",
+            "w": 1.6,
+            "h": 1,
+            "x": 8.9,
+            "y": 3.6
+          },
+          {
+            "id": "east-n0",
+            "type": "prop.chair",
+            "w": 0.55,
+            "h": 0.55,
+            "x": 9,
+            "y": 2.85
+          },
+          {
+            "id": "east-s0",
+            "type": "prop.chair",
+            "w": 0.55,
+            "h": 0.55,
+            "x": 9,
+            "y": 4.8
+          },
+          {
+            "id": "east-n1",
+            "type": "prop.chair",
+            "w": 0.55,
+            "h": 0.55,
+            "x": 9.85,
+            "y": 2.85
+          },
+          {
+            "id": "east-s1",
+            "type": "prop.chair",
+            "w": 0.55,
+            "h": 0.55,
+            "x": 9.85,
+            "y": 4.8
+          },
+          {
+            "id": "fern",
+            "type": "prop.plant",
+            "w": 0.7,
+            "h": 0.7,
+            "x": 0.55,
+            "y": 6.8
+          },
+          {
+            "id": "lamp-west",
+            "type": "prop.lamp",
+            "w": 0.5,
+            "h": 0.5,
+            "x": 0.35,
+            "y": 0.35
+          },
+          {
+            "id": "lamp-east",
+            "type": "prop.lamp",
+            "w": 0.5,
+            "h": 0.5,
+            "x": 11.35,
+            "y": 6.95
+          }
+        ]
+      },
+      "links": [
+        "set"
+      ]
+    },
+    {
+      "id": "set",
+      "kind": "furnishing-set",
+      "version": 1,
+      "title": "Last Ferry",
+      "tags": [
+        "diner"
+      ],
+      "template": "diner",
+      "theme": "coastal",
+      "audience": "player",
+      "source": "diner-v1",
+      "revision": 1,
+      "payload": {
+        "version": 1,
+        "kind": "furnishing-set",
+        "title": "Last Ferry",
+        "summary": "Two family tables flank the central aisle. A counter faces the south entrance.",
+        "seed": 84,
+        "items": [
+          {
+            "type": "prop.bar.counter",
+            "quantity": 1
+          },
+          {
+            "type": "prop.stool",
+            "quantity": 3
+          },
+          {
+            "type": "prop.table",
+            "quantity": 2
+          },
+          {
+            "type": "prop.chair",
+            "quantity": 8
+          },
+          {
+            "type": "prop.plant",
+            "quantity": 1
+          },
+          {
+            "type": "prop.lamp",
+            "quantity": 2
+          }
+        ]
+      },
+      "links": []
+    }
+  ]
+}

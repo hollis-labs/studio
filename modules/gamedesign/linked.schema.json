@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:studio:game-design:linked-diner:1",
+  "title": "Linked diner v1 · private author draft",
+  "description": "Contains private text and the briefing location. Validate both endpoints and recompute link metadata before reopening. No rights or import authority.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["kind", "version", "district", "room", "place", "link"],
+  "properties": {
+    "kind": { "const": "linked-diner-draft" },
+    "version": { "const": 1 },
+    "district": { "$ref": "urn:studio:game-design:district:1" },
+    "room": { "$ref": "urn:studio:game-design:pack:diner:1" },
+    "place": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "description", "privateHook"],
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^(?!.*[\\r\\n\\t])(?=.*\\S).+$" },
+        "description": { "type": "string", "maxLength": 2000 },
+        "privateHook": { "type": "string", "maxLength": 2000 }
+      }
+    },
+    "link": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "blockId", "districtRevision", "districtDigest", "roomRevision", "roomId", "placeDigest"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^link-[0-9a-f]{64}$" },
+        "blockId": { "const": "diner" },
+        "districtRevision": { "type": "integer", "minimum": 1, "maximum": 128 },
+        "districtDigest": { "$ref": "#/$defs/digest" },
+        "roomRevision": { "type": "integer", "minimum": 1, "maximum": 129 },
+        "roomId": { "type": "string", "pattern": "^diner-[0-9a-f]{64}$" },
+        "placeDigest": { "$ref": "#/$defs/digest" }
+      }
+    }
+  },
+  "$defs": { "digest": { "type": "string", "pattern": "^[0-9a-f]{64}$" } }
+}

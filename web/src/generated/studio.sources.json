@@ -101,6 +101,11 @@
       "id": "stage",
       "import": "github.com/hollis-labs/studio/modules/stage",
       "web": "modules/stage/web/index.tsx"
+    },
+    {
+      "id": "gamedesign",
+      "import": "github.com/hollis-labs/studio/modules/gamedesign",
+      "web": "modules/gamedesign/web/index.tsx"
     }
   ],
   "registryItems": [

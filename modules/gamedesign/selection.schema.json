@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:studio:game-design:diner-selection:1",
+  "title": "Diner selection v1 · detached author review",
+  "description": "An explicit subset of public Place text, public map, editable room pack, and local proof reference. Run parseSelection to verify the edges, projected geometry, digests, room replay and local target.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["kind", "version", "audience", "id", "copies", "links"],
+  "properties": {
+    "kind": { "const": "diner-selection" },
+    "version": { "const": 1 },
+    "audience": { "const": "author" },
+    "id": { "type": "string", "pattern": "^selection-[0-9a-f]{64}$" },
+    "message": { "type": "string", "maxLength": 2000, "pattern": "\\S" },
+    "mapRevision": { "type": "integer", "minimum": 1, "maximum": 128 },
+    "links": { "type": "array", "maxItems": 3, "uniqueItems": true, "items": { "$ref": "#/$defs/edge" } },
+    "copies": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "dependentRequired": { "art": ["room"] },
+      "properties": {
+        "page": { "$ref": "urn:studio:game-design:diner-player:1#/properties/place" },
+        "map": { "$ref": "urn:studio:game-design:diner-player:1#/properties/district" },
+        "room": { "$ref": "urn:studio:game-design:pack:diner:1" },
+        "art": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["title", "roomId", "sha256"],
+          "properties": {
+            "title": { "enum": ["Sea glass", "Rose"] },
+            "sha256": { "$ref": "#/$defs/digest" },
+            "roomId": { "$ref": "#/$defs/roomId" }
+          }
+        }
+      }
+    }
+  },
+  "if": { "properties": { "copies": { "type": "object", "required": ["map"] } } },
+  "then": { "required": ["mapRevision"] },
+  "else": { "not": { "required": ["mapRevision"] } },
+  "$defs": {
+    "roomId": { "type": "string", "pattern": "^diner-[0-9a-f]{64}$" },
+    "digest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "edge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "to", "via", "id", "revision"],
+      "properties": {
+        "from": { "enum": ["page", "art"] },
+        "to": { "enum": ["room", "map"] },
+        "via": { "enum": ["copy", "reuse"] },
+        "id": { "type": "string" },
+        "revision": { "type": "integer", "minimum": 1, "maximum": 129 }
+      },
+      "if": { "properties": { "to": { "const": "map" } } },
+      "then": {
+        "properties": {
+          "from": { "const": "page" },
+          "id": { "$ref": "#/$defs/digest" },
+          "revision": { "type": "integer", "maximum": 128 }
+        }
+      },
+      "else": { "properties": { "via": { "const": "copy" }, "id": { "$ref": "#/$defs/roomId" } } }
+    }
+  }
+}
