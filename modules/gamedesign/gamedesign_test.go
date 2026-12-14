@@ -16,7 +16,7 @@ func TestToolsAreDetached(t *testing.T) {
 	h := moduletest.Start(t, New())
 	for _, tool := range h.Manifest().Tools {
 		want := module.LevelRead
-		if tool.Name == "game_design_suggest" {
+		if tool.Name == "game_design_suggest" || tool.Name == "game_design_explore" {
 			want = module.LevelAct
 		} else if tool.Name == "game_design_delegate" {
 			want = module.LevelConfirm

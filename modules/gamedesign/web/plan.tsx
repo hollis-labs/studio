@@ -179,6 +179,7 @@ type PlanProps = {
   onCamera?: (v: Camera) => void
   onChoose?: (p: Piece) => void
   onGesture?: (active: boolean) => void
+  onAdd?: (type: string, x: number, y: number) => void
   onMove?: (p: Piece, x: number, y: number) => void
   onSwap?: (p: Piece, type: string) => void
 }
@@ -196,6 +197,7 @@ export function Plan({
   onChoose,
   onGesture,
   onMove,
+  onAdd,
   onSwap,
 }: PlanProps) {
   const uid = useId().replace(/:/g, "")
@@ -282,7 +284,7 @@ export function Plan({
         if (!onSwap || disabled) return
         const p = itemAt(e.target)
         setTarget(p?.id)
-        if (p && !protect(p)) {
+        if (e.dataTransfer.types.includes("application/x-studio-piece") && (p ? !protect(p) : onAdd)) {
           e.preventDefault()
           e.dataTransfer.dropEffect = "copy"
         }
@@ -291,10 +293,16 @@ export function Plan({
       onDrop={(e) => {
         setTarget(undefined)
         const p = itemAt(e.target)
-        if (!p || !onSwap || disabled) return
+        if (!onSwap || disabled) return
         e.preventDefault()
         const type = e.dataTransfer.getData("application/x-studio-piece")
-        if (type && !protect(p)) onSwap(p, type)
+        if (type && p && !protect(p)) onSwap(p, type)
+        if (type && !p && onAdd) {
+          const matrix = e.currentTarget.getScreenCTM()
+          if (!matrix) return
+          const { x, y } = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse())
+          if (x >= 0 && y >= 0 && x <= W && y <= H) onAdd(type, x / unit, y / unit)
+        }
       }}
     >
       <title>

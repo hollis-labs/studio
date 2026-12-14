@@ -87,13 +87,13 @@ func Validate(r io.Reader) (Pack, error) {
 	if err := Read(bytes.NewReader(raw), &p); err != nil {
 		return Pack{}, err
 	}
-	if p.Version != 1 || p.Proposal.Version != 1 || p.Proposal.Provenance.Generator != "diner-v1" {
-		return Pack{}, errors.New("expected version 1 diner-v1 pack and proposal")
+	if p.Version != 1 || p.Proposal.Version != 1 {
+		return Pack{}, errors.New("expected version 1 diner pack and proposal")
 	}
 	if len(p.Objects) != 2 || p.Objects[0].ID != "room" || p.Objects[1].ID != "set" || !slices.Equal(p.Objects[0].Links, []string{"set"}) {
 		return Pack{}, errors.New("include room and its linked furnishing set in order")
 	}
-	canonical, err := replay(p.Proposal.Seed, p.Proposal.Variant, p.Proposal.Edits)
+	canonical, err := build(p.Proposal.Provenance.Generator, p.Proposal.Seed, p.Proposal.Variant, p.Proposal.Edits)
 	if err != nil {
 		return Pack{}, err
 	}
@@ -133,5 +133,8 @@ func Revise(req Revision) (Pack, error) {
 		return Pack{}, fmt.Errorf("base: %w", err)
 	}
 	p := base.Proposal
-	return replay(p.Seed, p.Variant, append(p.Edits, req.Edit))
+	if req.Batch != nil {
+		return Pack{}, errors.New("submit a transaction through explore")
+	}
+	return build(p.Provenance.Generator, p.Seed, p.Variant, append(p.Edits, req.Edit))
 }

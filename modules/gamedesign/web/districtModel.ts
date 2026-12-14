@@ -123,6 +123,17 @@ function streetsAndParcels(seed: number, v: Variant) {
   })
   return { streets, parcels }
 }
+// V1 has seven avenue positions and five cross-street positions. Sample a
+// different part of each cycle without changing how a saved seed replays.
+export function freshDistrictSeed(previous: number) {
+  const [random] = crypto.getRandomValues(new Uint32Array(1))
+  const avenue = ((previous % 7) + 3 + (random & 1)) % 7
+  const cross = ((Math.floor(previous / 7) % 5) + 2 + ((random >>> 1) & 1)) % 5
+  // Only use complete cycles so the result always fits the v1 uint32 field.
+  const cycle = Math.floor((random / 2 ** 32) * Math.floor(2 ** 32 / 35))
+  return cycle * 35 + cross * 7 + avenue
+}
+
 export function generate(seed: number, variant: Variant): District {
   if (!Number.isSafeInteger(seed) || seed < 0 || seed > 4294967295 || ![0, 1, 2].includes(variant))
     throw Error("Unknown seed or district variant.")

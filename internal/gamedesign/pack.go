@@ -25,8 +25,8 @@ type Set struct {
 	Items   []Entry `json:"items"`
 }
 
-func inventory(room Room, variant int, seed uint32) Set {
-	set := Set{1, "furnishing-set", titles[variant], summaries[variant], seed, nil}
+func inventory(room Room, variant int, seed uint32, summary string) Set {
+	set := Set{1, "furnishing-set", titles[variant], summary, seed, []Entry{}}
 	for _, item := range room.Items {
 		i := slices.IndexFunc(set.Items, func(e Entry) bool { return e.Type == item.Type })
 		if i < 0 {
@@ -88,8 +88,8 @@ type Batch struct {
 
 func Generate(seed uint32) (Batch, error) {
 	result := Batch{Catalog: Catalog()}
-	for i := range titles {
-		p, err := replay(seed, i, []Edit{})
+	for i := range blankVariant {
+		p, err := build(currentGenerator, seed, i, []Edit{})
 		if err != nil {
 			return Batch{}, err
 		}
@@ -98,7 +98,19 @@ func Generate(seed uint32) (Batch, error) {
 	return result, nil
 }
 
+func Blank(seed uint32) (Pack, error) { return build(currentGenerator, seed, blankVariant, []Edit{}) }
+
 func replay(seed uint32, variant int, edits []Edit) (Pack, error) {
+	return build(legacyGenerator, seed, variant, edits)
+}
+
+func build(generator string, seed uint32, variant int, edits []Edit) (Pack, error) {
+	if generator != legacyGenerator && generator != currentGenerator {
+		return Pack{}, errors.New("unsupported diner generator")
+	}
+	if generator == legacyGenerator && variant == blankVariant {
+		return Pack{}, errors.New("this generator has no blank template")
+	}
 	if variant < 0 || variant >= len(titles) {
 		return Pack{}, errors.New("unknown layout variant")
 	}
@@ -106,15 +118,30 @@ func replay(seed uint32, variant int, edits []Edit) (Pack, error) {
 		return Pack{}, errors.New("this study supports up to 128 edits")
 	}
 	edits = slices.Clone(edits)
-	room := furnish(variant, seed)
+	var room Room
+	var summary string
+	if generator == legacyGenerator {
+		room = furnish(variant, seed)
+		summary = summaries[variant]
+	} else {
+		room, summary = layout(variant, seed)
+	}
 	if err := room.check(); err != nil {
 		return Pack{}, err
 	}
 	protected := []string{"room", "door"}
 	region := "room"
 	changes := []string{"Furnished the locked room"}
+	if variant == blankVariant {
+		changes[0] = "Started with an empty room"
+	}
 	rev := 1 + len(edits)
+	operations := 0
 	for i, e := range edits {
+		steps := max(1, len(e.Batch))
+		if operations+steps > maxEdits {
+			return Pack{}, errors.New("this study supports up to 128 edits")
+		}
 		if e.X != nil && e.Y != nil {
 			if *e.X < 0 || *e.Y < 0 || *e.X > 12 || *e.Y > 8 {
 				return Pack{}, errors.New("furnishing outside the locked footprint")
@@ -123,24 +150,39 @@ func replay(seed uint32, variant int, edits []Edit) (Pack, error) {
 			e.X, e.Y = &x, &y
 			edits[i] = e
 		}
-		change, err := room.apply(e, &protected)
+		var change string
+		var err error
+		if e.Batch != nil {
+			if e.ID != "room" || e.Type != "" || e.Locked != nil || e.X != nil || e.Y != nil {
+				return Pack{}, errors.New("a transaction contains only room and batch")
+			}
+			e.Batch = slices.Clone(e.Batch)
+			edits[i] = e
+			region, change, err = room.applyBatch(e.Batch, operations, protected)
+		} else {
+			change, err = room.apply(e, &protected)
+			region = e.ID
+		}
+		if err == nil {
+			err = room.check()
+		}
 		if err != nil {
 			return Pack{}, fmt.Errorf("edit %d: %w", i+1, err)
 		}
 		changes = append(changes, change)
-		region = e.ID
+		operations += steps
 	}
 	p := Proposal{
 		Version: 1, Revision: rev, ProjectRef: "waterfront", InputRevisions: map[string]int{"diner": 1, "coastal": 1},
 		SelectedRegion: region, ProtectedIDs: protected, Seed: seed, Variant: variant,
 		Constraints: []string{"Fixed shell and entrance", "Clear central aisle", "No overlapping fixtures"},
 		Changes:     changes, Warnings: []string{}, Dependencies: []string{"set"}, PreviewRefs: []string{"room"},
-		Provenance: Provenance{"diner-v1", "coastal-v1", "Synthetic study. No publication rights granted.", []string{"diner", "coastal"}}, Edits: edits,
+		Provenance: Provenance{generator, "coastal-v1", "Synthetic study. No publication rights granted.", []string{"diner", "coastal"}}, Edits: edits,
 	}
 	object := func(id, kind string, value any, links []string) Object {
-		return Object{id, kind, 1, titles[variant], []string{"diner"}, "diner", "coastal", "player", "diner-v1", rev, value, links}
+		return Object{id, kind, 1, titles[variant], []string{"diner"}, "diner", "coastal", "player", generator, rev, value, links}
 	}
-	set := inventory(room, variant, seed)
+	set := inventory(room, variant, seed, summary)
 	if len(edits) > 0 {
 		set.Summary = "Revised furnishings for " + set.Title + ". The room retains the selected placement."
 	}

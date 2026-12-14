@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from "react"
+import { useEffect, useLayoutEffect, useState, useRef } from "react"
 import {
   ArrowDown,
   ArrowLeft,
@@ -48,6 +48,7 @@ import { DistrictMap, landmarks, routeLength, signs } from "./DistrictMap"
 import { DistrictReview } from "./DistrictReview"
 import {
   generate,
+  freshDistrictSeed,
   edit,
   lockBlock,
   reviseCoast,
@@ -79,7 +80,26 @@ const pitch = [
   "Long sight lines across the dock loop. Leave time for a chase to the north.",
 ]
 const quick = (d: District) => variantNames[d.variant]
+type DistrictStart = { variant: number; asset?: District; clone?: boolean; nonce: number }
+
+function startPage({ variant, asset, clone }: DistrictStart): Page {
+  const page = initial(asset?.seed ?? 84)
+  page.index = asset?.variant ?? (variant === 1 || variant === 2 ? variant : 0)
+  if (asset) {
+    // Preserve the validated history and keep the imported revision available
+    // alongside the working copy. Changes to either slot are independent.
+    page.drafts[asset.variant] = { district: asset }
+    if (clone) {
+      page.drafts.push({ district: structuredClone(asset) })
+      page.index = 3
+    }
+  }
+  return page
+}
+
 type Props = {
+  start?: DistrictStart
+  onNew?: () => void
   room: Pack
   width: number
   validateRoom: (data: unknown) => Promise<Pack>
@@ -89,7 +109,18 @@ type Props = {
   onReport: (d: District | Pack, id: string) => void
 }
 
-export function DistrictEditor({ width, room, validateRoom, onActivate, onEnter, onDirty, onReport }: Props) {
+export function DistrictEditor({
+  width,
+  room,
+  validateRoom,
+  onActivate,
+  onEnter,
+  onDirty,
+  onReport,
+  start,
+  onNew,
+}: Props) {
+  const started = useRef<number | undefined>(undefined)
   const [placeOpen, setPlaceOpen] = useState(false)
   const [placeDirty, setPlaceDirty] = useState(false)
   const [opened, setOpened] = useState(0)
@@ -125,6 +156,31 @@ export function DistrictEditor({ width, room, validateRoom, onActivate, onEnter,
     phone = width < 640
   const best = drafts.slice(0, 3).reduce((a, b) => (routeLength(a.district) <= routeLength(b.district) ? a : b))
   const validSeed = /^\d{1,10}$/.test(seed) && Number(seed) <= 4294967295
+  // A hidden, mounted editor may receive new props when the room changes.
+  // Only an explicit start request can replace its active district.
+  useLayoutEffect(() => {
+    if (!start || started.current === start.nonce) return
+    const preserve = started.current !== undefined || past.length > 0 || future.length > 0
+    started.current = start.nonce
+    const next = startPage(start)
+    const action = start.asset ? (start.clone ? "Cloned" : "Opened") : "Created"
+    const message = action + " " + quick(next.drafts[next.index].district)
+    if (preserve) commit(next, message)
+    else {
+      setPage(next)
+      setFeedback(message)
+      setOverlay(undefined)
+      setError("")
+      setProposed(undefined)
+    }
+    setCompare(undefined)
+    setCamera(home)
+    setTour(false)
+    setPlaceOpen(false)
+    setPlaceDirty(false)
+    setAccess(true)
+  }, [start])
+
   useEffect(() => {
     onDirty(past.length > 0 || pending || placeDirty)
   }, [onDirty, past.length, pending, placeDirty])
@@ -138,7 +194,7 @@ export function DistrictEditor({ width, room, validateRoom, onActivate, onEnter,
   }
   function open(mode: Overlay) {
     clear()
-    if (mode === "generate") setSeed(String(d.seed))
+    if (mode === "generate") setSeed(String(freshDistrictSeed(d.seed)))
     if (mode === "pin") setNote(draft.pick ?? "")
     if (mode === "note") setNote(draft.note?.id === id ? draft.note.text : "")
     setOverlay(mode)
@@ -391,7 +447,7 @@ export function DistrictEditor({ width, room, validateRoom, onActivate, onEnter,
         </p>
         <Button size="sm" variant="outline" className="w-full" disabled={pending} onClick={() => open("generate")}>
           <Shuffle />
-          Stage references
+          Generate layouts
         </Button>
       </div>
     </div>
@@ -430,14 +486,14 @@ export function DistrictEditor({ width, room, validateRoom, onActivate, onEnter,
     </div>
   )
   const descriptions = {
-    generate: "Detached drafts · No project writes",
+    generate: "Try a fresh waterfront or enter a seed to recreate a layout.",
     note: "One private map pin per layout. Excluded from export.",
     pin: "Your choice stays in this window.",
     places: "Waterfront",
     inspect: "Waterfront",
   }
   const dialogs = {
-    generate: "Stage district designs",
+    generate: "Generate district designs",
     note: "Mark " + lotName(block),
     pin: "Pin " + quick(d),
     places: "Places",
@@ -500,6 +556,13 @@ export function DistrictEditor({ width, room, validateRoom, onActivate, onEnter,
     <>
       <ViewHeader
         compact
+        leading={
+          onNew && (
+            <Button size="sm" variant="bar" disabled={pending} onClick={onNew}>
+              <Plus /> New
+            </Button>
+          )
+        }
         title={phone ? "District" : "Waterfront / District"}
         icon={<Map />}
         summary={phone ? undefined : draft.binding ? "Linked · " + roomLabel(linkedRoom) : "Author study · $0"}
@@ -721,24 +784,8 @@ export function DistrictEditor({ width, room, validateRoom, onActivate, onEnter,
                   inspect
                 ) : overlay === "generate" ? (
                   <div className="space-y-3">
-                    <SectionLabel>Instructions</SectionLabel>
-                    <p className="type-body">
-                      Create three waterfront districts for a modern superhero setting. Preserve the bridge and hand
-                      street. Connect a public ferry terminal, late-night diner and private briefing space.
-                    </p>
-                    <SectionLabel>Staged references</SectionLabel>
-                    {[
-                      "Waterfront sketch · pinned bridge and street",
-                      "Style · Modern waterfront",
-                      "Palette · Coastal kit",
-                    ].map((ref) => (
-                      <p key={ref} className="flex items-center gap-2 type-chrome">
-                        <Check className="size-4 text-primary" />
-                        {ref}
-                      </p>
-                    ))}
                     <p className="type-chrome text-muted-foreground">
-                      Private Scratch and annotations excluded. Local procedural generator · No agent or provider · $0.
+                      The bridge and hand-drawn street stay fixed. The seed shifts the avenues, blocks and shoreline.
                     </p>
                     <div className="flex items-center gap-2">
                       <span>Seed</span>
@@ -752,10 +799,24 @@ export function DistrictEditor({ width, room, validateRoom, onActivate, onEnter,
                       <IconButton
                         label="Random seed"
                         icon={<Shuffle />}
-                        onClick={() => setSeed(String(crypto.getRandomValues(new Uint32Array(1))[0]))}
+                        onClick={() => setSeed(String(freshDistrictSeed(validSeed ? Number(seed) : d.seed)))}
                       />
                     </div>
-                    {!validSeed && <p role="alert">Use a whole number between 0 and 4294967295.</p>}
+                    {!validSeed ? (
+                      <p role="alert">Use a whole number between 0 and 4294967295.</p>
+                    ) : (
+                      <div className="grid grid-cols-3 gap-2">
+                        {initial(Number(seed)).drafts.map(({ district: map }) => (
+                          <div key={map.variant} className="min-w-0 space-y-1">
+                            <div className="aspect-[8/5] rounded-md bg-desk">
+                              <DistrictMap district={map} small />
+                            </div>
+                            <p className="type-chrome font-medium">{quick(map)}</p>
+                            <p className="type-label text-muted-foreground">{routeLength(map)} m walk</p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                     <p className="type-chrome">
                       Replaces district drafts in this window. Undo restores the old set. The diner interior stays
                       intact.
@@ -777,7 +838,10 @@ export function DistrictEditor({ width, room, validateRoom, onActivate, onEnter,
                   <Button
                     disabled={!validSeed}
                     onClick={() => {
-                      commit(initial(Number(seed)), "Generated three districts")
+                      commit(
+                        { ...initial(Number(seed)), index: d.variant },
+                        "Generated three districts · Seed " + Number(seed),
+                      )
                       setCompare(undefined)
                       setCamera(home)
                     }}

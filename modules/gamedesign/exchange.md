@@ -12,7 +12,7 @@ go run ./modules/gamedesign/cmd/packcheck modules/gamedesign/testdata/last-ferry
 go run ./modules/gamedesign/cmd/packcheck modules/gamedesign/testdata/missing-set.json
 ```
 
-Take **one** member of the generated `proposals` array to validate or reopen. The generator accepts unsigned 32-bit seeds. Its three templates vary the seating and service layout. Seed variation is deliberately small and changes lamp and stool types and offsets.
+Take **one** member of the generated `proposals` array to validate or reopen. The generator accepts unsigned 32-bit seeds. Its three templates vary the seating and service layout. The current diner-v2 generator moves seating groups, counters and tables. Generate suggests a fresh seed. Enter the same seed to reproduce a layout within its generator version. Existing diner-v1 drafts keep their exact replay rules.
 
 ## Reading a pack
 
@@ -28,6 +28,14 @@ Take **one** member of the generated `proposals` array to validate or reopen. Th
 
 Room coordinates start in the upper left. X increases rightward and Y downward. Each prop is an axis-aligned rectangle in metres at 1:1 scale, snapped to millimetres. The 12 × 8 m shell and south door are fixed. A 1.5 m aisle centered at x = 6 runs from y = 3 to the entrance. Its final metre leaves the full 2 m doorway clear. Fixtures may touch edges. They cannot overlap, interrupt this walk or leave the shell. This check covers that route only. Full navigation, token movement and destination-specific placement still need the consuming editor.
 
+## Explore before refining
+
+Use **New → Room** to start with an empty floor, a template or the embedded agent. **District** starts from an existing waterfront layout. Open a validated room or district JSON file to continue editing. Clone keeps the original alongside the branch. Both operate on window-local copies. Export to keep work before closing or refreshing. Linked place drafts still open in Place.
+
+Default to Explore for creative work. Let the author and agent change the same draft, keep each coherent gesture or agent turn undoable, and show the result on the canvas. Use Refine when the author wants precise proposals. Selecting a direction never grants permission to export, publish or spend. Keep questions in chat and reserve review prompts for consequential decisions.
+
+In a room, click to add a fixture, drag it onto the floor to place it, or drop it onto another piece to swap. Select a piece to move, lock or remove it. **Clone** makes a branch for comparison. **Refine** turns agent edits into one selected-item preview with Apply and Dismiss. The author can still position objects directly. Return to Explore to keep sketching. The agent can discuss district choices but cannot yet change district geometry.
+
 ## Editing and reopening
 
 The module exposes `GET /proposals?seed=84`, `POST /revise` and `POST /validate` under its authenticated module route. Validation takes a pack directly. Revision takes `pack` and a furnishing `id` plus one of these choices.
@@ -37,7 +45,9 @@ The module exposes `GET /proposals?seed=84`, `POST /revise` and `POST /validate`
 - Provide both `x` and `y` to place it by the upper left corner. An optional `type` swaps the item in the same edit.
 - Provide `locked` alone to lock or unlock one furnishing. Other edits to a locked item fail.
 
-A successful edit returns a fresh pack. Object IDs and furnishing IDs remain stable within the pack, even when types change. A rejected move leaves the original available. The only agent tools are `game_design_propose` with `seed` and `game_design_validate` with `pack`. Neither saves, unlocks, imports or spends.
+A successful edit returns a fresh pack. Object IDs and furnishing IDs remain stable within the pack, even when types change. A rejected move leaves the original available. The detached tools are `game_design_propose` and `game_design_validate`. The live pair `game_design_canvas` and `game_design_explore` is scoped to one focused draft and generation. The view checks a change against its own copy and acknowledges the result. A lost response is an unknown outcome. Inspect before taking further action. Use `game_design_selection` and `game_design_suggest` for previews. See [delegation](delegation.md) for optional external critique.
+
+`GET /blank?seed=84` returns a single editable room. `POST /explore` takes a complete pack and an edits array. A batch supports add, move, replace and remove. Add assigns an ID and can find free space when coordinates are omitted. Locked pieces and invalid final layouts reject the whole operation. A transaction occupies one revision. The current limits are 32 operations per transaction, 128 total and 64 fixtures on the floor.
 
 ## Identity and review
 

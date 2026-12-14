@@ -22,6 +22,7 @@ func init() { module.Register(New()) }
 
 type mod struct {
 	module.Base
+	canvasPending
 	target *designTarget
 }
 
@@ -30,7 +31,7 @@ func New() module.Module { return &mod{target: configuredTarget()} }
 func (m *mod) Manifest() module.Manifest {
 	manifest := module.Manifest{
 		ID: "gamedesign", Title: "Game Design", Version: "0.1.0",
-		About: "Compare editable room proposals and review a detached copy before export.",
+		About: "Create, explore and refine rooms and districts before exporting a working copy.",
 		Views: []module.View{{ID: "gamedesign", Title: "Game Design", Icon: "layout-grid", Width: 1320, Height: 840, Menu: true, Bare: true, Render: module.Component("gamedesign/main")}},
 		Tools: []module.Tool{
 			{Name: "game_design_propose", Level: module.LevelRead,
@@ -38,21 +39,21 @@ func (m *mod) Manifest() module.Manifest {
 				Input:       json.RawMessage(`{"type":"object","additionalProperties":false,"required":["seed"],"properties":{"seed":{"type":"integer","minimum":0,"maximum":4294967295}}}`),
 				Run:         propose},
 			{Name: "game_design_validate", Level: module.LevelRead,
-				Description: "Verify a complete diner v1 pack by replaying its edits and checking geometry, locked items, dependencies and player-safe fields. Returns the verified draft only.",
+				Description: "Verify a complete diner pack by replaying its edits and checking geometry, locked items, dependencies and player-safe fields. Returns the verified draft only.",
 				Input:       json.RawMessage(`{"type":"object","additionalProperties":false,"required":["pack"],"properties":{"pack":{"type":"object"}}}`),
 				Run:         validate},
-			selectionTool(), suggestionTool(),
+			canvasTool(), m.exploreTool(), selectionTool(), suggestionTool(),
 		},
-		Slots: []module.Slot{{Name: "gamedesign", About: "comparing detached furnishing proposals for a locked room",
-			Views: []string{"gamedesign"}, Tools: []string{"game_design_propose", "game_design_validate", "game_design_selection", "game_design_suggest"},
+		Slots: []module.Slot{{Name: "gamedesign", About: "creating rooms, exploring layouts and refining a design",
+			Views: []string{"gamedesign"}, Tools: []string{"game_design_canvas", "game_design_explore", "game_design_propose", "game_design_validate", "game_design_selection", "game_design_suggest"},
 			Where:        "the focused Game Design furnishing, or an explicit seed or pack from the author",
-			Instructions: "Generate only on request. Check the current selection before suggesting one change. Respect protected items. Keep revisions and export under the author's control."}},
+			Instructions: "Read game_design_canvas. In New or Explore use game_design_explore for visible layouts and multi-item changes. In Refine use selection and suggest. Respect locks and keep export with the author."}},
 		Profile: module.ProfileFS(profileFiles, "profile"),
 	}
 	if m.target != nil {
-		tool := m.target.tool()
-		manifest.Tools = append(manifest.Tools, tool)
-		manifest.Slots[0].Tools = append(manifest.Slots[0].Tools, tool.Name)
+		tool, result := m.target.tool(), m.target.resultTool()
+		manifest.Tools = append(manifest.Tools, tool, result)
+		manifest.Slots[0].Tools = append(manifest.Slots[0].Tools, tool.Name, result.Name)
 	}
 	return manifest
 }
@@ -84,6 +85,8 @@ func validate(ctx context.Context, _ module.Host, in json.RawMessage) (any, erro
 }
 
 func (m *mod) Start(_ context.Context, h module.Host) error {
+	registerExplore(h)
+	h.Handle("POST /outcome", route(m.receive))
 	h.Handle("GET /proposals", route(func(r *http.Request) (any, error) {
 		n, err := strconv.ParseUint(r.URL.Query().Get("seed"), 10, 32)
 		if err != nil {

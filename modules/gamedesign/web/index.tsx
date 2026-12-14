@@ -6,6 +6,8 @@ import {
   ArrowRight,
   ArrowUp,
   Bot,
+  CopyPlus,
+  Trash2,
   Check,
   CheckCircle2,
   Columns2,
@@ -50,17 +52,19 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog"
 import { ViewHeader } from "@/components/ui/view-header"
-import { useSuggestion } from "./useSuggestion"
+import { NewDesign } from "./NewDesign"
+import { readDraft } from "./linked"
+import { freshSeed, useSuggestion } from "./useSuggestion"
 import { DistrictEditor } from "./District"
-import type { District } from "./districtModel"
+import { parseDistrict, type District } from "./districtModel"
 import { Plan, SampleIcon, label, home, type Piece, type Fixture, type Pack } from "./plan"
 
 type Batch = { proposals: Pack[]; catalog: Fixture[] }
-type Book = { packs: Pack[]; active: number; item: string }
+type Book = { packs: Pack[]; active: number; item: string; copies?: number[] }
 type Overlay = "generate" | "review" | "open" | "palette" | "inspector" | "pin"
 type Edit = { type?: string; x?: number; y?: number; locked?: boolean }
 const initial: Book = { packs: [], active: 0, item: "lamp-west" }
-const code = (i: number) => ["A", "B", "C", "Copy"][i]
+
 const showError = (e: unknown) => (e instanceof Error ? e.message : "Unable to check the proposal.")
 const moveStep = 0.5
 const changeTitle = (change: string) => change.replace(/prop\.[a-z.]+/g, label)
@@ -79,11 +83,16 @@ function GameDesign({ api, desk, win }: ViewProps) {
   const [inspector, setInspector] = useState(true)
   const [overlay, setOverlay] = useState<Overlay>()
   const [seed, setSeed] = useState("84")
+  const [landing, setLanding] = useState(true)
+  const [started, setStarted] = useState(false)
+  const [templates, setTemplates] = useState<Pack[]>([])
+  const [start, setStart] = useState<{ variant: number; asset?: District; clone?: boolean; nonce: number }>()
+  const [exploring, setExploring] = useState(true)
   const [showDistrict, setShowDistrict] = useState(false)
   const [districtDirty, setDistrictDirty] = useState(false)
   const report = useCallback(
     (d: District | Pack, id: string) => {
-      if (showDistrict)
+      if (showDistrict && !landing)
         desk.report(win.id, {
           kind: "data",
           ref:
@@ -93,12 +102,12 @@ function GameDesign({ api, desk, win }: ViewProps) {
           selection: id,
         })
     },
-    [desk, win.id, showDistrict],
+    [desk, win.id, showDistrict, landing],
   )
   const [filter, setFilter] = useState("")
   const [pending, setPending] = useState<{ pack: Pack; reason?: string }>()
   const [dragging, setDragging] = useState(false)
-  const [pin, setPin] = useState<{ id: string; note: string }>()
+  const [pin, setPin] = useState<{ id: string; index: number; note: string }>()
   const [note, setNote] = useState("")
   const [feedback, setFeedback] = useState("")
   const [error, setError] = useState("")
@@ -108,13 +117,15 @@ function GameDesign({ api, desk, win }: ViewProps) {
   const stage = useAnchor(win, "plan", "The editable room")
   const tray = useAnchor(win, "candidates", "Furnishing proposals")
   const { active, packs, item } = book
+  const code = (i: number) =>
+    book.copies?.includes(i) ? "Copy " + i : i < 26 ? String.fromCharCode(65 + i) : String(i + 1)
   const current = packs[active]
   const pack = pending?.pack ?? current
   const room = pack?.objects[0].payload
   const selected =
     room?.items.find((p) => p.id === item) ?? room?.items.find((p) => p.id === "lamp-west") ?? room?.items[0]
   const locked = selected && pack.proposal.protectedIds.includes(selected.id)
-  const pinned = packs.findIndex((p) => p.proposal.id === pin?.id)
+  const pinned = packs.findIndex((p, i) => pin?.index === i && p.proposal.id === pin.id)
   const narrow = width < 925
   const phone = width < 610
   const readonly = !!busy || !!pending
@@ -132,6 +143,7 @@ function GameDesign({ api, desk, win }: ViewProps) {
       .get<Batch>("proposals?seed=84", { signal: controller.signal })
       .then((batch) => {
         if (controller.signal.aborted) return
+        setTemplates(batch.proposals)
         setCatalog(batch.catalog)
         setBook({ ...initial, packs: batch.proposals })
       })
@@ -145,8 +157,15 @@ function GameDesign({ api, desk, win }: ViewProps) {
     api,
     win,
     catalog,
-    draft: showDistrict ? undefined : current,
-    selection: selected,
+    draft: showDistrict && !landing ? undefined : current,
+    selection: landing ? undefined : selected,
+    slot: active,
+    phase: landing ? "new" : exploring ? "explore" : "refine",
+    accept: (next, i, edit, base) => {
+      if (edit) replace(next[i], next[i].proposal.selectedRegion)
+      else begin(next, i, started || base ? "Agent draft · Undo to go back" : "Room ready", false, base)
+      return edit || !!base || started
+    },
     suspended: readonly || !!overlay || dragging,
     preview: (next, reason) => {
       clear()
@@ -163,7 +182,7 @@ function GameDesign({ api, desk, win }: ViewProps) {
   }
   function open(mode: Overlay) {
     clear()
-    if (mode === "generate") setSeed(String(current.proposal.seed))
+    if (mode === "generate") setSeed(String(freshSeed(current.proposal.seed)))
     setOverlay(mode)
   }
   function commit(next: Book, status: string) {
@@ -238,8 +257,58 @@ function GameDesign({ api, desk, win }: ViewProps) {
       } else replace(next, p.id)
     })
   }
+  function chooseNew() {
+    clear()
+    setLanding(true)
+  }
+  function begin(next: Pack[], i: number, message: string, clone = false, base?: Pack) {
+    const page = { packs: next, active: i, item: next[i].proposal.selectedRegion, copies: clone ? [i] : [] }
+    clear()
+    if (base && !started) {
+      setPast([{ ...initial, packs: [base] }])
+      setBook(page)
+      setFeedback(message)
+    } else if (started) commit(page, message)
+    else {
+      setBook(page)
+      setFeedback(message)
+    }
+    setStarted(true)
+    setLanding(false)
+    setShowDistrict(false)
+    setExploring(true)
+    setCamera(home)
+    setCompare(undefined)
+    setFilter("")
+    setOverlay(undefined)
+  }
+  function beginDistrict(variant: number, asset?: District, clone?: boolean) {
+    clear()
+    setStarted(true)
+    setLanding(false)
+    setShowDistrict(true)
+    setStart((prev) => ({ variant, asset, clone, nonce: (prev?.nonce ?? 0) + 1 }))
+  }
+  function editFloor(edit: { op: "add" | "remove"; type?: string; id?: string; x?: number; y?: number }) {
+    if (readonly || !exploring) return
+    void task("Checking placement", async () => {
+      const next = await api.post<Pack>("explore", { pack: current, edits: [edit] })
+      replace(next, next.proposal.selectedRegion)
+      setOverlay(undefined)
+    })
+  }
+  function dropPiece(type: string, x: number, y: number) {
+    const f = catalog.find((p) => p.type === type)
+    if (!f) return
+    const snap = (v: number, size: number, edge: number) =>
+      Math.min(edge - size, Math.max(0, Math.round((v - size / 2) * 4) / 4))
+    editFloor({ op: "add", type, x: snap(x, f.w, 12), y: snap(y, f.h, 8) })
+  }
+  function askAgent() {
+    void desk.run("agent.toggle", { open: true }).catch(() => setError("The embedded agent panel could not be opened."))
+  }
   function swap(p: Piece, type: string) {
-    if (catalog.some((f) => f.type === type)) revise(p, { type }, true)
+    if (catalog.some((f) => f.type === type)) revise(p, { type }, !exploring)
   }
   function nudge(x: number, y: number) {
     revise(selected, {
@@ -258,9 +327,17 @@ function GameDesign({ api, desk, win }: ViewProps) {
       setCamera(home)
     })
   }
-  async function reopen(files: File[]) {
+  async function reopen(files: File[], clone = false) {
     await task("Checking pack", async () => {
       if (files.length !== 1 || files[0].size > 128 * 1024) throw Error("Choose one JSON pack under 128 KiB.")
+      if (landing) {
+        const raw = readDraft(await files[0].text(), "design file")
+        if (raw && typeof raw === "object" && "kind" in raw && raw.kind === "waterfront-district") {
+          const d = parseDistrict(raw)
+          beginDistrict(d.variant, d, clone)
+          return
+        }
+      }
       // Send the original bytes. JSON.parse would collapse duplicate keys before validation.
       const response = await fetch(api.url("validate"), {
         method: "POST",
@@ -272,11 +349,24 @@ function GameDesign({ api, desk, win }: ViewProps) {
         throw Error(reason?.error ?? "Cannot validate the selected file.")
       }
       const copy: Pack = await response.json()
+      if (landing) {
+        begin(
+          clone ? [copy, copy] : [copy],
+          clone ? 1 : 0,
+          clone ? "Editing a copy · A keeps the original" : "Opened a working copy",
+          clone,
+        )
+        return
+      }
       const i = packs.findIndex((p) => p.proposal.id === copy.proposal.id)
       if (i !== -1) {
         pick(i)
         setFeedback("Already open · selected existing proposal")
-      } else commit({ active: 3, packs: [...packs.slice(0, 3), copy], item: "lamp-west" }, "Opened a validated copy")
+      } else
+        commit(
+          { ...book, active: packs.length, packs: [...packs, copy], item: copy.proposal.selectedRegion },
+          "Opened a validated copy",
+        )
       setCamera(home)
       setCompare(undefined)
       setOverlay(undefined)
@@ -315,8 +405,8 @@ function GameDesign({ api, desk, win }: ViewProps) {
   const visible = catalog.filter((p) => label(p.type).toLowerCase().includes(filter.trim().toLowerCase()))
   const showPalette = () => (narrow ? open("palette") : setPalette(!palette))
   const showInspector = () => (narrow ? open("inspector") : setInspector(!inspector))
-  const selectionName = label(selected.type)
-  const priorPiece = current.objects[0].payload.items.find((p) => p.id === selected.id) ?? selected
+  const selectionName = selected ? label(selected.type) : "Empty room"
+  const priorPiece = current.objects[0].payload.items.find((p) => p.id === selected?.id) ?? selected
   const title = pack.objects[0].title
   const compareIndex = compare !== undefined && compare !== active ? compare : undefined
   const options = (
@@ -342,7 +432,11 @@ function GameDesign({ api, desk, win }: ViewProps) {
         />
       </InputGroup>
       <div className="type-label text-muted-foreground">
-        Drag onto a piece or choose a replacement for <span className="text-foreground">{selectionName}</span>.
+        {exploring
+          ? "Click to add, drag to place or drop onto a piece to swap."
+          : selected
+            ? "Preview a replacement for " + selectionName + "."
+            : "Switch to Explore to add pieces."}
       </div>
       <div className="divide-y divide-border">
         {visible.map((p) => (
@@ -354,12 +448,16 @@ function GameDesign({ api, desk, win }: ViewProps) {
                 {p.w} × {p.h} m
               </div>
             </div>
-            {p.type === selected.type && <Check className="size-3.5 text-success" />}
+            {exploring ? (
+              <Plus className="size-3.5 text-muted-foreground" />
+            ) : (
+              p.type === selected?.type && <Check className="size-3.5 text-success" />
+            )}
             <Button
               variant="link"
               className="absolute inset-0 h-full w-full"
-              aria-label={"Replace with " + label(p.type)}
-              disabled={readonly}
+              aria-label={(exploring ? "Add " : "Replace with ") + label(p.type)}
+              disabled={readonly || (!exploring && (!selected || locked))}
               draggable
               onDragStart={(e) => {
                 setDragging(true)
@@ -367,7 +465,7 @@ function GameDesign({ api, desk, win }: ViewProps) {
                 e.dataTransfer.setData("application/x-studio-piece", p.type)
               }}
               onDragEnd={() => setDragging(false)}
-              onClick={() => swap(selected, p.type)}
+              onClick={() => (exploring ? editFloor({ op: "add", type: p.type }) : swap(selected, p.type))}
             />
           </div>
         ))}
@@ -379,7 +477,17 @@ function GameDesign({ api, desk, win }: ViewProps) {
       </div>
     </div>
   )
-  const inspection = (
+  const inspection = !selected ? (
+    <div className="space-y-3 p-4">
+      <SectionLabel>Empty room</SectionLabel>
+      <p className="type-body text-muted-foreground">
+        Start with a furnishing or describe your layout to the agent. The south entrance stays clear.
+      </p>
+      <Button size="sm" variant="outline" onClick={askAgent}>
+        <Bot /> Ask agent
+      </Button>
+    </div>
+  ) : (
     <div className="divide-y divide-border">
       <div className="space-y-3 p-3">
         <SectionLabel
@@ -448,6 +556,17 @@ function GameDesign({ api, desk, win }: ViewProps) {
           <Sparkles />
           Revise selection
         </Button>
+        {exploring && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="w-full"
+            disabled={readonly || locked}
+            onClick={() => editFloor({ op: "remove", id: selected.id })}
+          >
+            <Trash2 /> Remove furnishing
+          </Button>
+        )}
       </div>
       <div className="space-y-2 p-3">
         <SectionLabel>Constraints</SectionLabel>
@@ -503,13 +622,7 @@ function GameDesign({ api, desk, win }: ViewProps) {
               packs.map(
                 (other, i) =>
                   i !== active && (
-                    <Button
-                      variant="bar"
-                      data-on={i === compareIndex}
-                      size="xs"
-                      key={other.proposal.id}
-                      onClick={() => setCompare(i)}
-                    >
+                    <Button variant="bar" data-on={i === compareIndex} size="xs" key={i} onClick={() => setCompare(i)}>
                       {code(i)}
                       {width >= 1180 && packs.length === 3 && " · " + other.objects[0].title}
                     </Button>
@@ -524,7 +637,7 @@ function GameDesign({ api, desk, win }: ViewProps) {
             camera={camera}
             blue={blue}
             access={access}
-            selected={editable ? selected.id : undefined}
+            selected={editable ? selected?.id : undefined}
             disabled={readonly}
             onCamera={editable ? setCamera : undefined}
             onChoose={
@@ -540,6 +653,7 @@ function GameDesign({ api, desk, win }: ViewProps) {
             onGesture={editable ? setDragging : undefined}
             onMove={editable ? (piece, x, y) => revise(piece, { x, y }) : undefined}
             onSwap={editable ? swap : undefined}
+            onAdd={editable && exploring ? dropPiece : undefined}
           />
         </div>
       </div>
@@ -564,7 +678,7 @@ function GameDesign({ api, desk, win }: ViewProps) {
             <p>
               Inputs · {proposal.provenance.inputs.join(" · ")} · {proposal.provenance.kitRevision}
             </p>
-            <p>Generator · {proposal.provenance.generator} · $0 · No model</p>
+            <p>New seeds vary the arrangement. Reuse a seed to reproduce the same layouts.</p>
             <div className="flex items-center gap-2">
               <span>Seed</span>
               <Input
@@ -679,8 +793,36 @@ function GameDesign({ api, desk, win }: ViewProps) {
   return (
     <div ref={setHost} className="relative flex h-full min-h-0 min-w-0 flex-col bg-background text-foreground">
       <WindowScope container={host}>
-        <div className={showDistrict ? "flex flex-1 min-h-0 flex-col" : "hidden"}>
+        {landing && (
+          <NewDesign
+            rooms={templates}
+            width={width}
+            busy={!!busy || checking}
+            error={error}
+            onRoom={(i) =>
+              i === "blank"
+                ? void task("Opening empty room", async () =>
+                    begin([await api.get<Pack>("blank?seed=" + freshSeed())], 0, ""),
+                  )
+                : begin(templates, i, "")
+            }
+            onDistrict={(i) => beginDistrict(i)}
+            onFile={(file, clone) => void reopen([file], clone)}
+            onResume={
+              started
+                ? () => {
+                    clear()
+                    setLanding(false)
+                  }
+                : undefined
+            }
+            onAgent={askAgent}
+          />
+        )}
+        <div className={!landing && showDistrict ? "flex flex-1 min-h-0 flex-col" : "hidden"}>
           <DistrictEditor
+            start={start}
+            onNew={chooseNew}
             width={width}
             room={current}
             validateRoom={(data) => api.post<Pack>("validate", data)}
@@ -689,7 +831,10 @@ function GameDesign({ api, desk, win }: ViewProps) {
               const existing = packs.findIndex((r) => r.proposal.id === copy.proposal.id)
               if (existing >= 0) pick(existing)
               else
-                commit({ active: 3, packs: [...packs.slice(0, 3), copy], item: "lamp-west" }, "Opened linked interior")
+                commit(
+                  { ...book, active: packs.length, packs: [...packs, copy], item: copy.proposal.selectedRegion },
+                  "Opened linked interior",
+                )
               setCompare(undefined)
               setCamera(home)
             }}
@@ -698,16 +843,20 @@ function GameDesign({ api, desk, win }: ViewProps) {
             onReport={report}
           />
         </div>
-        {!showDistrict && (
+        {!landing && !showDistrict && (
           <div className="flex flex-1 min-h-0 flex-col">
             <ViewHeader
               compact
               title={narrow ? "Diner" : "Waterfront / Diner"}
               icon={<Waves />}
-              summary={narrow ? undefined : "Fixture study · $0"}
+              leading={
+                <Button variant="bar" size="sm" onClick={chooseNew} disabled={readonly}>
+                  <Plus /> New
+                </Button>
+              }
               primaryAction={{
                 id: "review",
-                label: "Review",
+                label: "Export",
                 icon: <Download />,
                 onSelect: () => open("review"),
                 disabled: readonly,
@@ -738,7 +887,7 @@ function GameDesign({ api, desk, win }: ViewProps) {
             >
               <Button size="sm" variant="bar" disabled={readonly} onClick={() => setShowDistrict(true)}>
                 <Map />
-                District
+                <span className={phone ? "sr-only" : undefined}>District</span>
               </Button>
               <IconButton
                 label="Palette"
@@ -751,27 +900,19 @@ function GameDesign({ api, desk, win }: ViewProps) {
                 variant="bar"
                 data-on={compareIndex !== undefined}
                 aria-pressed={compareIndex !== undefined}
-                disabled={readonly}
+                disabled={readonly || packs.length < 2}
                 onClick={() => setCompare(compareIndex !== undefined ? undefined : active === 0 ? 1 : 0)}
               >
                 <Columns2 />
-                Compare
+                <span className={phone ? "sr-only" : undefined}>Compare</span>
               </Button>
               <Button size="sm" variant="bar" disabled={readonly} onClick={() => open("generate")}>
                 <Shuffle />
                 Generate
               </Button>
-              <Button
-                size="sm"
-                variant="bar"
-                onClick={() =>
-                  void desk
-                    .run("agent.toggle", { open: true })
-                    .catch(() => setError("The embedded agent panel could not be opened."))
-                }
-              >
+              <Button size="sm" variant="bar" onClick={askAgent}>
                 <Bot />
-                Open agent
+                <span className={phone ? "sr-only" : undefined}>Open agent</span>
               </Button>
               <IconButton
                 label="Inspector"
@@ -791,13 +932,41 @@ function GameDesign({ api, desk, win }: ViewProps) {
               )}
               <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-desk">
                 <div className="flex flex-wrap items-center gap-1 border-b border-border bg-card px-2 py-1.5">
+                  <div className="flex gap-0.5 border-r border-border pr-2 mr-1">
+                    <Button
+                      size="sm"
+                      variant="bar"
+                      disabled={readonly}
+                      data-on={exploring}
+                      aria-pressed={exploring}
+                      onClick={() => {
+                        clear()
+                        setExploring(true)
+                      }}
+                    >
+                      Explore
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="bar"
+                      disabled={readonly || !selected}
+                      data-on={!exploring}
+                      aria-pressed={!exploring}
+                      onClick={() => {
+                        clear()
+                        setExploring(false)
+                      }}
+                    >
+                      Refine
+                    </Button>
+                  </div>
                   <Button size="sm" variant="bar" aria-pressed={!blue} data-on={!blue} onClick={() => setBlue(false)}>
                     <Layers3 />
-                    Top-down
+                    <span className={phone ? "sr-only" : undefined}>Top-down</span>
                   </Button>
                   <Button size="sm" variant="bar" aria-pressed={blue} data-on={blue} onClick={() => setBlue(true)}>
                     <Grid2X2 />
-                    Blueprint
+                    <span className={phone ? "sr-only" : undefined}>Blueprint</span>
                   </Button>
                   <IconButton
                     label="Show clear aisle and token scale"
@@ -833,7 +1002,7 @@ function GameDesign({ api, desk, win }: ViewProps) {
                   {preview(pack, true)}
                   {compareIndex !== undefined && preview(packs[compareIndex], false)}
                 </div>
-                {pending ? (
+                {pending && selected ? (
                   <div className="flex flex-wrap items-center gap-2 border-t border-border bg-card p-2">
                     <div className={phone && pending.reason ? "w-full min-w-0" : "min-w-0 flex-1"} role="status">
                       <p className="flex flex-wrap items-center gap-1 type-chrome font-medium">
@@ -880,7 +1049,9 @@ function GameDesign({ api, desk, win }: ViewProps) {
                         </span>
                         {!phone && (
                           <span className="type-label text-muted-foreground">
-                            Drag to move · Arrows nudge · Drag floor to pan
+                            {exploring
+                              ? "You and the agent edit directly · Undo anytime"
+                              : "Review agent suggestions before applying"}
                           </span>
                         )}
                       </>
@@ -897,7 +1068,29 @@ function GameDesign({ api, desk, win }: ViewProps) {
                     <span className="type-chrome font-semibold">
                       {code(active)} · {title}
                     </span>
-                    <span className="type-label text-muted-foreground">{room.items.length} pieces</span>
+                    <span className="type-label text-muted-foreground">
+                      {room.items.length} pieces · Seed {proposal.seed}
+                    </span>
+                    <Button
+                      size="xs"
+                      variant="bar"
+                      disabled={readonly}
+                      onClick={() => {
+                        commit(
+                          {
+                            ...book,
+                            active: packs.length,
+                            packs: [...packs, current],
+                            copies: [...(book.copies ?? []), packs.length],
+                          },
+                          "Editing a copy · Original preserved",
+                        )
+                        setExploring(true)
+                        setCompare(undefined)
+                      }}
+                    >
+                      <CopyPlus /> Clone
+                    </Button>
                     <Button
                       className="ml-auto"
                       size="xs"
@@ -913,11 +1106,11 @@ function GameDesign({ api, desk, win }: ViewProps) {
                       {pinned === active ? "Pinned" : "Pin"}
                     </Button>
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex gap-2 overflow-x-auto">
                     {packs.map((p, i) => (
                       <div
                         key={i}
-                        className={`relative flex min-w-0 flex-1 items-center gap-2 rounded-md border p-1.5 ${i === active ? "border-link bg-link/5" : "border-border-raised bg-well"}`}
+                        className={`relative flex min-w-24 flex-1 items-center gap-2 rounded-md border p-1.5 ${i === active ? "border-link bg-link/5" : "border-border-raised bg-well"}`}
                       >
                         <div className="h-10 min-w-0 flex-1">
                           <Plan small pack={p} blue={blue} />
@@ -934,7 +1127,7 @@ function GameDesign({ api, desk, win }: ViewProps) {
                         <Button
                           variant="link"
                           aria-pressed={active === i}
-                          aria-label={"Choose " + p.objects[0].title + (i === 3 ? " copy" : "")}
+                          aria-label={"Choose " + p.objects[0].title + (book.copies?.includes(i) ? " copy " + i : "")}
                           className="absolute inset-0 h-full w-full"
                           disabled={readonly}
                           onClick={() => pick(i)}
@@ -1005,7 +1198,7 @@ function GameDesign({ api, desk, win }: ViewProps) {
                     )}
                     <Button
                       onClick={() => {
-                        setPin({ id: proposal.id, note: note.trim() })
+                        setPin({ id: proposal.id, index: active, note: note.trim() })
                         setOverlay(undefined)
                       }}
                     >

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/hollis-labs/surface/module"
@@ -191,6 +192,118 @@ func TestConsultReceiptAndUnknownDispatch(t *testing.T) {
 				if err == nil || strings.Contains(err.Error(), "do-not-echo") {
 					t.Fatal("expected sanitized refusal")
 				}
+			}
+		})
+	}
+}
+
+const consultReply = `{"events":[
+ {"verb":"run.start","run_id":"run_1","provider":"codex-acp","model":"test-model"},
+ {"verb":"message.start","run_id":"run_1","role":"user","message_id":"q"},
+ {"verb":"part.start","run_id":"run_1","part_id":"q1","kind":"text"},
+ {"verb":"part.end","run_id":"run_1","part_id":"q1","final":{"text":"private question"}},
+ {"verb":"message.end","run_id":"run_1","message_id":"q"},
+ {"verb":"message.start","run_id":"run_1","role":"assistant","message_id":"a"},
+ {"verb":"activity","run_id":"run_1","value":{"text":"private activity"}},
+ {"verb":"part.start","run_id":"run_1","part_id":"p","kind":"reasoning"},
+ {"verb":"part.end","run_id":"run_1","part_id":"p","final":{"text":"private reasoning"}},
+ {"verb":"part.start","run_id":"run_1","part_id":"t","kind":"text"},
+ {"verb":"part.end","run_id":"run_1","part_id":"t","final":{"text":"Prefer the lantern."}},
+ {"verb":"message.end","run_id":"run_1","message_id":"a"},
+ {"verb":"run.finish","run_id":"run_1","reason":"stop"}
+]}`
+
+func TestConsultResultRequiresLocalReceipt(t *testing.T) {
+	const input = `{"run_id":"run_1"}`
+	for _, mode := range []string{"success", "unknown", "duplicate", "changed seat", "changed session", "other active run", "other response", "redirect"} {
+		t.Run(mode, func(t *testing.T) {
+			seat := strings.Replace(idleSeat, `"state":"idle"`, `"state":"idle","conversation_id":"conv_test"`, 1)
+			var submitted atomic.Bool
+			h, raw := consultHost(t, "consult.test", func(w http.ResponseWriter, r *http.Request) {
+				if mode == "unknown" || r.Header.Get("Authorization") != "Bearer fixture-only" {
+					t.Error("unexpected access")
+				}
+				switch r.Method + " " + r.URL.RequestURI() {
+				case "GET /seats":
+					s := seat
+					if submitted.Load() {
+						switch mode {
+						case "duplicate":
+							t.Error("adopted a replayed receipt")
+						case "changed seat":
+							s = strings.Replace(s, "test-model", "new-model", 1)
+						case "changed session":
+							s = strings.Replace(s, "consult.test", "consult.unrelated", 1)
+						case "other active run":
+							s = strings.Replace(s, `"state":"idle"`, `"state":"running","active_run":"run_2"`, 1)
+						}
+					}
+					fmt.Fprintf(w, `{"seats":[%s]}`, s)
+				case "POST /seats/consult/send":
+					submitted.Store(true)
+					w.WriteHeader(202)
+					fmt.Fprintf(w, `{"session":"consult.test","run_id":"run_1","queued":false,"duplicate":%t}`, mode == "duplicate")
+				case "GET /chat/v1/conversations/conv_test/history?runs=1":
+					switch mode {
+					case "success":
+						fmt.Fprint(w, consultReply)
+					case "other response":
+						fmt.Fprint(w, strings.ReplaceAll(consultReply, "run_1", "run_2"))
+					case "redirect":
+						http.Redirect(w, r, "/private", 307)
+					default:
+						t.Error("ineligible conversation accessed")
+					}
+				default:
+					t.Error("unexpected route")
+				}
+			})
+			if mode != "unknown" {
+				if _, err := h.ToolAs(module.ActorAgent, "game_design_delegate", raw); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, actor := range []module.Actor{"", module.ActorOutside, module.ActorOwner, module.ActorReflex} {
+				if _, err := h.ToolAs(actor, "game_design_result", input); err == nil {
+					t.Fatal("unauthorized caller")
+				}
+			}
+			if _, err := h.ToolAs(module.ActorAgent, "game_design_result", `{"run_id":"run_1","session":"other"}`); err == nil {
+				t.Fatal("accepted another session")
+			}
+			out, err := h.ToolAs(module.ActorAgent, "game_design_result", input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			result := out.(map[string]string)
+			if mode == "success" {
+				if result["status"] != "completed" || result["answer"] != "Prefer the lantern." || strings.Contains(fmt.Sprint(result), "private") {
+					t.Fatal("failed to isolate the answer")
+				}
+			} else if result["status"] != "unavailable" || result["answer"] != "" {
+				t.Fatal("exposed a different run")
+			}
+		})
+	}
+}
+
+func TestConsultFiltersIncompleteAndUntrustedReplies(t *testing.T) {
+	for name, data := range map[string]string{
+		"unclosed":    strings.Replace(consultReply, `"message_id":"a"},`+"\n "+`{"verb":"run.finish"`, `"message_id":"x"},`+"\n "+`{"verb":"run.finish"`, 1),
+		"wrong model": strings.Replace(consultReply, "test-model", "fallback", 1),
+		"tool":        strings.Replace(consultReply, `"verb":"activity"`, `"verb":"tool.start"`, 1),
+		"failed":      strings.Replace(consultReply, "run.finish", "run.error", 1),
+		"control":     strings.Replace(consultReply, "lantern", `\u202e`, 1),
+		"length":      strings.Replace(consultReply, "lantern", strings.Repeat("x", 4100), 1),
+		"partial":     strings.Replace(consultReply, `"reason":"stop"`, `"reason":"length"`, 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			var page struct{ Events []reviewEvent }
+			if err := json.Unmarshal([]byte(data), &page); err != nil {
+				t.Fatal(err)
+			}
+			if reviewAnswer(page.Events, "run_1", "test-model")["answer"] != "" {
+				t.Fatal("exposed incomplete or untrusted output")
 			}
 		})
 	}

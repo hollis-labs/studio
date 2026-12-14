@@ -29,10 +29,13 @@ func Catalog() []Fixture { return slices.Clone(catalog) }
 // the layout. Window reports may name only objects in this vocabulary.
 var furnishingIDs = func() map[string]bool {
 	ids := make(map[string]bool)
-	for variant := range titles {
+	for variant := range blankVariant {
 		for _, item := range furnish(variant, 0).Items {
 			ids[item.ID] = true
 		}
+	}
+	for i := 1; i <= maxEdits; i++ {
+		ids[fmt.Sprintf("item-%d", i)] = true
 	}
 	return ids
 }()
@@ -61,11 +64,12 @@ type Room struct {
 	Items     []Prop `json:"items"`
 }
 type Edit struct {
-	ID     string   `json:"id"`
-	Type   string   `json:"type,omitempty"`
-	X      *float64 `json:"x,omitempty"`
-	Y      *float64 `json:"y,omitempty"`
-	Locked *bool    `json:"locked,omitempty"`
+	ID     string    `json:"id"`
+	Type   string    `json:"type,omitempty"`
+	X      *float64  `json:"x,omitempty"`
+	Y      *float64  `json:"y,omitempty"`
+	Locked *bool     `json:"locked,omitempty"`
+	Batch  []Command `json:"batch,omitempty"`
 }
 
 func fixture(kind string) (Fixture, bool) {
@@ -84,7 +88,7 @@ func round(v float64) float64 {
 	return n / 1000
 }
 
-var titles = []string{"Last Ferry", "Harbor Booths", "Night Market"}
+var titles = []string{"Last Ferry", "Harbor Booths", "Night Market", "Custom room"}
 var summaries = []string{
 	"Two family tables flank the central aisle. A counter faces the south entrance.",
 	"Four window booths leave the entrance open. Three stools face the side counter.",
@@ -156,18 +160,25 @@ func furnish(variant int, seed uint32) Room {
 
 func (r Room) check() error {
 	for i, p := range r.Items {
-		if p.X < 0 || p.Y < 0 || p.X+p.W > 12.000001 || p.Y+p.H > 8.000001 {
-			return fmt.Errorf("%s falls outside the locked footprint", p.ID)
+		if err := p.check(r.Items[:i]); err != nil {
+			return err
 		}
-		// The protected walk runs from the door to the service area. Keep the
-		// central 1.5 m clear and a wider landing immediately inside the entrance.
-		if (p.Y+p.H > 3 && p.X < 6.75 && p.X+p.W > 5.25) || (p.Y+p.H > 7 && p.X < 7 && p.X+p.W > 5) {
-			return fmt.Errorf("%s blocks the entrance or central aisle", p.ID)
-		}
-		for _, q := range r.Items[:i] {
-			if p.X < q.X+q.W-1e-7 && p.X+p.W > q.X+1e-7 && p.Y < q.Y+q.H-1e-7 && p.Y+p.H > q.Y+1e-7 {
-				return fmt.Errorf("%s overlaps %s", p.ID, q.ID)
-			}
+	}
+	return nil
+}
+
+func (p Prop) check(others []Prop) error {
+	if p.X < 0 || p.Y < 0 || p.X+p.W > 12.000001 || p.Y+p.H > 8.000001 {
+		return fmt.Errorf("%s falls outside the locked footprint", p.ID)
+	}
+	// The protected walk runs from the door to the service area. Keep the
+	// central 1.5 m clear and a wider landing immediately inside the entrance.
+	if (p.Y+p.H > 3 && p.X < 6.75 && p.X+p.W > 5.25) || (p.Y+p.H > 7 && p.X < 7 && p.X+p.W > 5) {
+		return fmt.Errorf("%s blocks the entrance or central aisle", p.ID)
+	}
+	for _, q := range others {
+		if p.X < q.X+q.W-1e-7 && p.X+p.W > q.X+1e-7 && p.Y < q.Y+q.H-1e-7 && p.Y+p.H > q.Y+1e-7 {
+			return fmt.Errorf("%s overlaps %s", p.ID, q.ID)
 		}
 	}
 	return nil
@@ -223,9 +234,6 @@ func (r *Room) apply(e Edit, protected *[]string) (string, error) {
 	}
 	if *p == old {
 		return "", errors.New("furnishing unchanged")
-	}
-	if err := r.check(); err != nil {
-		return "", err
 	}
 	if old.Type != p.Type {
 		return fmt.Sprintf("%s · %s → %s", p.ID, old.Type, p.Type), nil

@@ -19,7 +19,7 @@
     "seed": {"type": "integer", "minimum": 0, "maximum": 4294967295},
     "revision": {"type": "integer", "minimum": 1, "maximum": 129},
     "localId": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$"},
-    "title": {"enum": ["Last Ferry", "Harbor Booths", "Night Market"]},
+    "title": {"enum": ["Last Ferry", "Harbor Booths", "Night Market", "Custom room"]},
     "fixture": {"enum": [
       "prop.table", "prop.chair", "prop.sofa.bench", "prop.sofa.booth",
       "prop.stool", "prop.stool.steel", "prop.bar.counter", "prop.plant",
@@ -41,23 +41,47 @@
         "inputRevisions": {"const": {"coastal": 1, "diner": 1}},
         "selectedRegion": {"$ref": "#/$defs/localId"},
         "protectedIds": {
-          "type": "array", "minItems": 2, "maxItems": 26, "uniqueItems": true,
+          "type": "array", "minItems": 2, "maxItems": 66, "uniqueItems": true,
           "prefixItems": [{"const": "room"}, {"const": "door"}],
           "items": {"$ref": "#/$defs/localId"}
         },
         "seed": {"$ref": "#/$defs/seed"},
-        "variant": {"enum": [0, 1, 2]},
+        "variant": {"enum": [0, 1, 2, 3]},
         "constraints": {"const": ["Fixed shell and entrance", "Clear central aisle", "No overlapping fixtures"]},
         "changes": {"type": "array", "minItems": 1, "maxItems": 129, "items": {"type": "string", "maxLength": 120}},
         "warnings": {"const": []},
         "dependencies": {"const": ["set"]},
         "previewRefs": {"const": ["room"]},
-        "provenance": {"const": {
-          "generator": "diner-v1", "kitRevision": "coastal-v1",
-          "usage": "Synthetic study. No publication rights granted.", "inputs": ["diner", "coastal"]
-        }},
+        "provenance": {
+          "type": "object", "additionalProperties": false,
+          "required": ["generator", "kitRevision", "usage", "inputs"],
+          "properties": {
+            "generator": {"$ref": "#/$defs/generator"}, "kitRevision": {"const": "coastal-v1"},
+            "usage": {"const": "Synthetic study. No publication rights granted."},
+            "inputs": {"const": ["diner", "coastal"]}
+          }
+        },
         "edits": {"type": "array", "maxItems": 128, "items": {"$ref":"#/$defs/edit"}}
       }
+    },
+    "generator": {"enum": ["diner-v1", "diner-v2"]},
+    "command": {
+      "description": "Coordinates are top-left metres. Replay checks millimetre precision and placement.",
+      "type": "object", "additionalProperties": false, "required": ["op"],
+      "properties": {
+        "op": {"enum": ["add", "move", "replace", "remove"]},
+        "id": {"$ref": "#/$defs/localId"},
+        "type": {"$ref": "#/$defs/fixture"},
+        "x": {"type": "number", "minimum": 0, "maximum": 12},
+        "y": {"type": "number", "minimum": 0, "maximum": 8}
+      },
+      "dependentRequired": {"x": ["y"], "y": ["x"]},
+      "oneOf": [
+        {"properties": {"op": {"const": "add"}, "id": false}, "required": ["type"]},
+        {"properties": {"op": {"const": "move"}, "type": false}, "required": ["id", "x", "y"]},
+        {"properties": {"op": {"const": "replace"}}, "required": ["id", "type"]},
+        {"properties": {"op": {"const": "remove"}}, "required": ["id"], "maxProperties": 2}
+      ]
     },
     "edit": {
       "description": "A bare id requests the template's deterministic replacement. Coordinates describe the top left of the new item.",
@@ -67,10 +91,17 @@
         "type": {"$ref": "#/$defs/fixture"},
         "x": {"type": "number", "minimum": 0, "maximum": 12},
         "y": {"type": "number", "minimum": 0, "maximum": 8},
-        "locked": {"type": "boolean"}
+        "locked": {"type": "boolean"},
+        "batch": {
+          "description": "One atomic revision. Positions are checked together after all commands.",
+          "type": "array", "minItems": 1, "maxItems": 32, "items": {"$ref": "#/$defs/command"}
+        }
       },
       "dependentRequired": {"x": ["y"], "y": ["x"]},
-      "if": {"required": ["locked"]}, "then": {"maxProperties": 2}
+      "allOf": [
+        {"if": {"required": ["locked"]}, "then": {"maxProperties": 2}},
+        {"if": {"required": ["batch"]}, "then": {"properties": {"id": {"const": "room"}}, "maxProperties": 2}}
+      ]
     },
     "object": {
       "type": "object",
@@ -78,7 +109,7 @@
       "properties": {
         "version": {"const": 1}, "title": {"$ref": "#/$defs/title"},
         "tags": {"const": ["diner"]}, "template": {"const":"diner"}, "theme": {"const":"coastal"},
-        "audience": {"const": "player"}, "source": {"const": "diner-v1"},
+        "audience": {"const": "player"}, "source": {"$ref": "#/$defs/generator"},
         "revision": {"$ref": "#/$defs/revision"}
       }
     },
@@ -103,9 +134,9 @@
         "version": {"const": 1}, "kind": {"const": "furnishing-set"},
         "title": {"type": "string", "maxLength": 100, "pattern": "\\S"},
         "summary": {"type": "string", "maxLength": 500}, "seed": {"$ref":"#/$defs/seed"},
-        "items": {"type": "array", "minItems": 1, "maxItems": 24, "items": {
+        "items": {"type": "array", "minItems": 0, "maxItems": 24, "items": {
           "type": "object", "additionalProperties": false, "required": ["type", "quantity"],
-          "properties": {"type": {"$ref": "#/$defs/fixture"}, "quantity": {"type":"integer", "minimum": 1, "maximum": 24}}
+          "properties": {"type": {"$ref": "#/$defs/fixture"}, "quantity": {"type":"integer", "minimum": 1, "maximum": 64}}
         }}
       }
     },
@@ -117,7 +148,7 @@
         "units": {"const": "m"}, "scale": {"const": 1},
         "anchor": {"const": "top-left"}, "placement": {"const":"clear-centre-v1"},
         "items": {
-          "type": "array", "minItems": 1, "maxItems": 24,
+          "type": "array", "minItems": 0, "maxItems": 64,
           "items": {
             "type": "object", "additionalProperties": false, "required": ["id","type","x","y","w","h"],
             "properties": {
