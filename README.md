@@ -101,7 +101,7 @@ their public entry points. Application data and `/mcp` require a credential: rea
 - Stage's recordings are files in the data directory (`modules/stage/runs/<run id>/`), not rows; `stage.keep_runs`
   (default 50) bounds them. A run starts this binary as a disposable instance (throwaway HOME and data dir, its own
   port, media endpoints dead) and headless Chrome, each in its own process group, and stops both by group.
-- Shared modules arrive from `github.com/hollis-labs/manifold-modules v0.1.0` as
+- Shared modules arrive from the `github.com/hollis-labs/manifold-modules` release selected in `go.mod` as
   `@manifold/modules/<id>`. Manifold writes the portable `web/src/generated/studio.sources.json`;
   `scripts/module-sources.ts` resolves it through the full readonly app Go graph. TypeScript and
   `surfacePage({ moduleSources })` consume those actual Go-cache source files with app-owned aliases intact.
@@ -121,6 +121,12 @@ To move: choose compatible published versions, update the exact Surface Go/npm/r
 Do not add a second platform-version table, local replaces, copied shared sources, or fake SDK aliases.
 
 ## Releases and deploys
+
+Before upgrading from Chat 0.3, drain any queued messages in the old browser sessions.
+Chat 0.4 uses source-specific routes and cannot replay those older queues. Include
+`modules/chat/chat.db` in host backups alongside the root `chat.db`. The first stores
+roster preferences and connections, the second stores conversations. The first start
+creates the roster store. Machine pairing and remote agents remain opt-in.
 
 - `ci.yml` runs every check on pull requests and on `main`.
 - `build.yml` builds on push to `main`, never on pull requests (the repository is public). It runs Substrate's
